@@ -74,12 +74,14 @@ npm link        # 可选：把 flomo 安装为全局命令
 | `--help` / `help <cmd>` / `<cmd> --help` / 裸执行 | JSON 信封（帮助在 `result.help`） | 空 |
 | `--human` | JSON 信封 | 人类可读文本（usage、doctor 结果、标签列表等） |
 | `--visible` | JSON 信封 | 内部处理进度 |
-| `--version` | 纯文本版本号 | 空 |
-| `--json --version` | JSON 信封 | 空 |
-| 笔记命令的 `--content-only` | 纯正文 | 空 |
+| `--version` | JSON 信封（`result.version`） | 空 |
+| `--content-only` | JSON 信封（正文在 `result.text`） | 空 |
 
-也就是 **stdout 恒为一份 JSON**，只有两个明确例外：`--version`（默认纯文本）与 `--content-only`（只输出正文）。
-`--json` 现在只是兼容开关（对 `--version` 有效）；人类可读输出统一走 `--human` + stderr。
+也就是 **stdout 恒为一份 JSON 信封，没有任何纯文本输出**。`--json` 只是兼容开关（已无实际作用）；
+人类可读输出统一走 `--human` + stderr。
+
+`--content-only` 的正文放在 `result.text`（多条之间空行分隔，无内容时为空串），`meta.count` 给出条数，
+`meta.raw` 表明是去壳正文还是原始 HTML；不需要 JSON 时用 `ConvertFrom-Json` 取出 `.result.text` 即可。
 
 每个子命令都有详尽的 `--help`（含结果结构、边界行为与示例），例如 `flomo write --help`。
 

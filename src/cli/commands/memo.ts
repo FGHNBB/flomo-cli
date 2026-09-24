@@ -16,7 +16,7 @@ import {
 import { resolveDataDir } from '../../core/paths.js';
 import {
   makeLogger,
-  printContents,
+  printContentEnvelope,
   printEnvelope,
   printErrorEnvelope,
   toNoteOutput,
@@ -62,7 +62,7 @@ interface Failure {
 function addContentOptions(command: Command): Command {
   return command
     .option('--raw', '输出服务端原始 HTML 内容，不做任何修改')
-    .option('--content-only', '只输出正文，不做 JSON 结构化');
+    .option('--content-only', '只输出正文：正文放在 result.text（仍是 JSON 信封）');
 }
 
 function addDebugOptions(command: Command): Command {
@@ -182,7 +182,7 @@ addDebugOptions(
           '  flomo list all                 # 全部（逐页拉取，笔记多时较慢）',
           '  flomo list --list all          # 等价写法',
           '  flomo list --tag 读书 --raw',
-          '  flomo list 5 --content-only    # 只输出正文（唯一的非 JSON 模式）',
+          '  flomo list 5 --content-only    # 只要正文（读 result.text）',
           '  flomo list --dry-run           # 只看内部请求计划（含签名参数）',
         ].join('\n'),
       )
@@ -217,7 +217,11 @@ addDebugOptions(
     log(`返回 ${notes.length} 条`);
 
     if (flags.contentOnly) {
-      printContents(notes);
+      printContentEnvelope('list', notes, {
+        requested: all ? 'all' : requested,
+        tag: options.tag ?? null,
+        raw: flags.raw,
+      });
       return;
     }
     printEnvelope('list', notes, {
@@ -287,8 +291,8 @@ addDebugOptions(
     }
 
     if (flags.contentOnly) {
-      printContents(notes);
-      if (failures.length > 0) process.exitCode = 1;
+      printContentEnvelope('get', notes, { requested: targets, raw: flags.raw, failures });
+      if (notes.length === 0 && failures.length > 0) process.exitCode = 1;
       return;
     }
 
@@ -370,7 +374,12 @@ addDebugOptions(
     log(`命中 ${notes.length} 条`);
 
     if (flags.contentOnly) {
-      printContents(notes);
+      printContentEnvelope('search', notes, {
+        queries,
+        scanned: memos.length,
+        tag: options.tag ?? null,
+        raw: flags.raw,
+      });
       return;
     }
     printEnvelope('search', notes.length > 0 ? notes : null, {
@@ -545,7 +554,12 @@ addDebugOptions(
     };
 
     if (flags.contentOnly) {
-      printContents(results);
+      printContentEnvelope('write', results, {
+        action,
+        requested: ids,
+        raw: flags.raw,
+        failures,
+      });
       if (failures.length > 0) process.exitCode = 1;
       return;
     }

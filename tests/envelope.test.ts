@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { printContents, toNoteOutput } from '../src/cli/envelope';
+import { printContentEnvelope, printResult, toNoteOutput } from '../src/cli/envelope';
+import { printResult as printCliResult } from '../src/cli/output';
 
 const MEMO = {
   slug: 'MjU4MTA0MjM0',
@@ -40,20 +41,57 @@ describe('toNoteOutput', () => {
   });
 });
 
-describe('printContents', () => {
+describe('printContentEnvelope（--content-only 也套信封）', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('多条之间用空行分隔', () => {
-    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
-    printContents([{ content: '甲' }, { content: '乙' }]);
-    expect(write).toHaveBeenCalledWith('甲\n\n乙\n');
+  it('多条正文以空行分隔放进 result.text', () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    printContentEnvelope('list', [{ content: '甲' }, { content: '乙' }], { raw: false });
+
+    const payload = JSON.parse(String(log.mock.calls[0]?.[0]));
+    expect(payload).toMatchObject({
+      ok: true,
+      command: 'list',
+      result: { text: '甲\n\n乙' },
+    });
+    expect(payload.meta).toMatchObject({ count: 2, raw: false });
   });
 
-  it('空内容时不输出任何字符', () => {
-    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
-    printContents([{ content: '' }]);
-    expect(write).toHaveBeenCalledWith('');
+  it('没有内容时 text 为空串、count 仍为 0', () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    printContentEnvelope('search', []);
+
+    const payload = JSON.parse(String(log.mock.calls[0]?.[0]));
+    expect(payload.result.text).toBe('');
+    expect(payload.meta.count).toBe(0);
+  });
+});
+
+describe('printResult（stdout 恒为 JSON，人类可读文本走 stderr）', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('默认只输出 JSON 信封，不写 stderr', () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+
+    printCliResult('doctor', { ok: true }, ['人类可读结果'], false);
+
+    const payload = JSON.parse(String(log.mock.calls[0]?.[0]));
+    expect(payload).toMatchObject({ ok: true, command: 'doctor', result: { ok: true } });
+    expect(err).not.toHaveBeenCalled();
+  });
+
+  it('--human 时 JSON 仍在 stdout，人类可读文本写 stderr', () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+
+    printCliResult('doctor', { ok: true }, ['✔ auth: env:FLOMO_TOKEN'], true);
+
+    expect(JSON.parse(String(log.mock.calls[0]?.[0])).command).toBe('doctor');
+    expect(err).toHaveBeenCalledWith('✔ auth: env:FLOMO_TOKEN\n');
   });
 });

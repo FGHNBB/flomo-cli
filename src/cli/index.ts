@@ -17,7 +17,7 @@ program
   )
   .version('0.3.0')
   .option('--data-dir <path>', '数据目录（默认 <包目录>/.flomo，可用 FLOMO_HOME 覆盖）')
-  .option('--json', '兼容开关：所有命令的 stdout 恒为 JSON；加在 --version 上可让版本号也走信封')
+  .option('--json', '兼容开关：所有命令的 stdout 恒为 JSON 信封，本开关已无实际作用')
   .option('--human', '参数错误时额外把人类可读的 usage 写到 stderr（默认只输出 JSON）')
   .showHelpAfterError()
   .addHelpText(
@@ -26,7 +26,7 @@ program
       '',
       '输出契约（MCP / agent 可直接依赖）：',
       '  stdout 恒为一份 JSON：成功 { ok, command, result, meta }，失败 { ok:false, command, result:null, error }',
-      '  例外：--version 输出纯文本（加 --json 则走信封）；笔记命令的 --content-only 输出纯正文',
+      '  所有命令（含 --version 与 --content-only）都套同一信封，stdout 无纯文本输出',
       '  stderr 只承载：交互式提示、--visible 进度、告警；加 --human 时额外输出人类可读文本',
       '',
       '退出码：',
@@ -94,10 +94,6 @@ function humanModeRequested(): boolean {
   return process.argv.slice(2).includes('--human');
 }
 
-function jsonModeRequested(): boolean {
-  return process.argv.slice(2).includes('--json');
-}
-
 function handleCommanderError(error: CommanderError): void {
   // 帮助：无论 --help / help <cmd> / <cmd> --help / 裸执行，都只输出一份 JSON 信封
   if (error.code === 'commander.helpDisplayed' || error.code === 'commander.help') {
@@ -113,15 +109,10 @@ function handleCommanderError(error: CommanderError): void {
     return;
   }
 
-  // 版本号默认纯文本（脚本惯例）；显式加 --json 时走信封
+  // 版本号同样走信封：stdout 不再有纯文本输出
   if (error.code === 'commander.version') {
     const version = capturedOut.trim() || error.message;
-    if (jsonModeRequested()) {
-      printEnvelope('version', { version }, {});
-      process.exitCode = 0;
-      return;
-    }
-    process.stdout.write(`${version}\n`);
+    printEnvelope('version', { version }, {});
     process.exitCode = 0;
     return;
   }

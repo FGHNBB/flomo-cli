@@ -50,7 +50,6 @@ interface Expect {
   exit?: number;
   json?: (data: any) => string | null;
   stdoutIncludes?: string[];
-  plainText?: boolean;
   stderrIncludes?: string[];
   /** 断言 stderr 为空（usage 不应重复输出） */
   stderrEmpty?: boolean;
@@ -171,14 +170,6 @@ function evaluate(testCase: Case, result: RunResult): CheckResult[] {
     }
   }
 
-  if (testCase.expect.plainText === true) {
-    checks.push({
-      label: 'stdout 是纯文本（非 JSON）',
-      ok: parseJson(result.stdout).error !== undefined,
-      detail: '若仍是 JSON，说明 --content-only 没生效',
-    });
-  }
-
   for (const needle of testCase.expect.stdoutIncludes ?? []) {
     const hit = result.stdout.includes(needle);
     checks.push({
@@ -278,9 +269,9 @@ function buildCases(ctx: {
       json: expectJsonOk('help', (d) => (d.result.target === 'list' ? null : `target=${d.result.target}`)),
       singleJsonOutput: true,
     } });
-  add({ id: 'G11', group: '全局', title: '--version 仍为纯文本（不套信封）', args: ['--version'],
-    expect: { plainText: true, stdoutIncludes: ['0.3.0'] } });
-  add({ id: 'G15', group: '全局', title: '--json --version 走信封', args: ['--json', '--version'],
+  add({ id: 'G11', group: '全局', title: '--version 也套信封', args: ['--version'],
+    expect: { json: expectJsonOk('version', (d) => (d.result.version === '0.3.0' ? null : `version=${d.result.version}`)), stderrEmpty: true, singleJsonOutput: true } });
+  add({ id: 'G15', group: '全局', title: '--json --version 输出相同（兼容开关）', args: ['--json', '--version'],
     expect: { json: expectJsonOk('version', (d) => (d.result.version === '0.3.0' ? null : `version=${d.result.version}`)), stderrEmpty: true } });
   add({ id: 'G12', group: '全局', title: 'delete 缺参数 → 只有一份 JSON 信封', args: ['delete'],
     expect: {
@@ -338,8 +329,8 @@ function buildCases(ctx: {
       if (!note) return '样本里没有 HTML 笔记';
       return note.content.startsWith('<p>') ? null : '--raw 没有返回原始 HTML';
     }) } });
-  add({ id: 'L10', group: 'list', title: '--content-only 只输出正文', args: ['list', '1', '--content-only'],
-    expect: { plainText: true } });
+  add({ id: 'L10', group: 'list', title: '--content-only 把正文放在 result.text', args: ['list', '1', '--content-only'],
+    expect: { json: expectJsonOk('list', (d) => (typeof d.result.text === 'string' && d.meta.count === 1 ? null : `text=${typeof d.result.text} count=${d.meta.count}`)), stderrEmpty: true } });
   add({ id: 'L11', group: 'list', title: '--dry-run 只给请求计划（含签名）', args: ['list', '--dry-run'],
     expect: { json: expectJsonOk('list', (d) => {
       if (d.meta.dryRun !== true || d.result !== null) return 'dry-run 元数据不正确';
@@ -355,10 +346,10 @@ function buildCases(ctx: {
     expect: { json: expectJsonOk('get', (d) => (d.result[0]?.id === ctx.noteId ? null : '返回的 ID 不匹配')) } });
   add({ id: 'E2', group: 'get', title: '--raw 输出原始 HTML', args: ['get', ctx.htmlNoteId, '--raw'],
     expect: { json: expectJsonOk('get', (d) => (d.result[0].content.startsWith('<p>') ? null : '不含原始 HTML')) } });
-  add({ id: 'E3', group: 'get', title: '--content-only 只输出正文', args: ['get', ctx.noteId, '--content-only'],
-    expect: { plainText: true, stdoutIncludes: [MARKER] } });
-  add({ id: 'E4', group: 'get', title: '--raw --content-only 只输出原始内容', args: ['get', ctx.htmlNoteId, '--raw', '--content-only'],
-    expect: { plainText: true, stdoutIncludes: ['<p>'] } });
+  add({ id: 'E3', group: 'get', title: '--content-only 正文进 result.text', args: ['get', ctx.noteId, '--content-only'],
+    expect: { json: expectJsonOk('get', (d) => (d.result.text.includes(MARKER) ? null : 'result.text 不含笔记内容')) } });
+  add({ id: 'E4', group: 'get', title: '--raw --content-only 原始内容进 result.text', args: ['get', ctx.htmlNoteId, '--raw', '--content-only'],
+    expect: { json: expectJsonOk('get', (d) => (d.result.text.includes('<p') && d.meta.raw === true ? null : `raw=${d.meta.raw}`)) } });
   add({ id: 'E5', group: 'get', title: '批量获取两个 ID', args: ['get', ctx.noteId, ctx.htmlNoteId],
     expect: { json: expectJsonOk('get', (d) => (d.meta.count === 2 ? null : `count=${d.meta.count}`)) } });
   add({ id: 'E6', group: 'get', title: '批量部分失败 → ok=true + failures + 退出码 1',
@@ -382,8 +373,10 @@ function buildCases(ctx: {
     expect: { json: expectJsonOk('search', (d) => (d.meta.tag === ctx.tag ? null : `tag=${d.meta.tag}`)) } });
   add({ id: 'S5', group: 'search', title: '搜索可命中 HTML 笔记的正文', args: ['search', '恭喜你'],
     expect: { json: expectJsonOk('search', (d) => (d.meta.count >= 1 ? null : '没有命中 HTML 笔记')) } });
-  add({ id: 'S6', group: 'search', title: '--content-only 只输出正文', args: ['search', MARKER, '--content-only'],
-    expect: { plainText: true } });
+  add({ id: 'S6', group: 'search', title: '--content-only 命中正文进 result.text', args: ['search', MARKER, '--content-only'],
+    expect: { json: expectJsonOk('search', (d) => (d.result.text.length > 0 ? null : 'result.text 为空')) } });
+  add({ id: 'S7b', group: 'search', title: '--content-only 无命中时 text 为空串', args: ['search', `${MARKER}-不存在`, '--content-only'],
+    expect: { json: expectJsonOk('search', (d) => (d.result.text === '' && d.meta.count === 0 ? null : `text=${JSON.stringify(d.result.text)} count=${d.meta.count}`)) } });
   add({ id: 'S7', group: 'search', title: '--dry-run 给出请求计划', args: ['search', MARKER, '--dry-run'],
     expect: { json: expectJsonOk('search', (d) => (d.meta.dryRun === true && d.result === null ? null : 'dry-run 未生效')) } });
   add({ id: 'S8', group: 'search', title: '--visible 打印读取进度', args: ['search', MARKER, '--visible'],

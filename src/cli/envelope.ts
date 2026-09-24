@@ -66,10 +66,20 @@ export function printErrorEnvelope(
   );
 }
 
-/** --content-only：只输出正文，不做 JSON 结构化（多条之间空行分隔）。 */
-export function printContents(items: { content: string }[]): void {
-  const parts = items.map((item) => item.content).filter((text) => text.length > 0);
-  process.stdout.write(parts.length > 0 ? `${parts.join('\n\n')}\n` : '');
+/**
+ * --content-only：仍然套信封，只是把"纯正文"放进 result.text
+ * （多条之间空行分隔），这样 stdout 始终可被 JSON 解析。
+ */
+export function printContentEnvelope(
+  command: string,
+  items: { content: string }[],
+  meta: Record<string, unknown> = {},
+): void {
+  const text = items
+    .map((item) => item.content)
+    .filter((value) => value.length > 0)
+    .join('\n\n');
+  printEnvelope(command, { text }, { count: items.length, ...meta });
 }
 
 /** 内部过程只写 stderr，保证 stdout 始终是可解析的 JSON。 */
