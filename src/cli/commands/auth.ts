@@ -14,7 +14,7 @@ export function registerAuthCommands(program: Command): void {
   auth
     .command('login')
     .description('打开浏览器手动登录 flomo，并保存 token 与设备信息')
-    .option('--browser <name>', 'msedge | chrome | chromium（默认依次尝试）')
+    .option('--browser <name>', 'msedge | chrome | chromium（默认按操作系统选择）')
     .option('--timeout <seconds>', '等待登录的超时时间（秒）', '300')
     .action(async (options: { browser?: string; timeout?: string }, cmd: Command) =>
       runAction(cmd, async (globals) => {

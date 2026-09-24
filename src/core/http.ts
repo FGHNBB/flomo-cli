@@ -1,11 +1,11 @@
 import type { AuthData } from './auth.js';
 import type { FlomoContract } from './contract.js';
-import { USER_AGENT } from './contract.js';
+import { resolveUserAgent } from './contract.js';
 import { calculateSign } from './sign.js';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
 
-export { USER_AGENT };
+export { USER_AGENT, resolveUserAgent } from './contract.js';
 
 export function buildUrl(base: string, path: string): string {
   if (/^https?:\/\//i.test(path)) return path;
@@ -64,7 +64,7 @@ export function buildHeaders(auth: AuthData, options: { json?: boolean } = {}): 
     platform: auth.platform || 'web',
     'device-model': auth.deviceModel,
     'device-id': auth.deviceId,
-    'user-agent': USER_AGENT,
+    'user-agent': resolveUserAgent(),
   };
   if (options.json) headers['Content-Type'] = 'application/json';
   return headers;

@@ -6,16 +6,19 @@
 import { chromium } from 'playwright';
 import { profileDir } from '../src/core/auth.js';
 import { resolveDataDir } from '../src/core/paths.js';
+import { browserCandidates, type BrowserChannel } from '../src/core/platform.js';
 
 const dataDir = resolveDataDir();
 const waitMs = Number(process.argv[2] ?? '15000');
 const headless = process.env.FLOMO_CAPTURE_HEADFUL !== '1';
+const channel =
+  (process.env.FLOMO_CAPTURE_BROWSER as BrowserChannel | undefined) ?? browserCandidates()[0]!;
 
 const context = await chromium.launchPersistentContext(profileDir(dataDir), {
   headless,
   viewport: { width: 1280, height: 900 },
   args: ['--disable-blink-features=AutomationControlled'],
-  channel: 'msedge',
+  ...(channel === 'chromium' ? {} : { channel }),
 });
 
 const seen = new Map<string, number>();

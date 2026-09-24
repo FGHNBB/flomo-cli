@@ -22,6 +22,16 @@ export const CONTRACT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128 Safari/537.36';
 
+/**
+ * 请求使用的 UA。
+ * 这是**协议常量**：用来模拟 flomo 网页客户端，与宿主机装的是什么系统无关，
+ * 因此不随 process.platform 变化（换 UA 可能触发风控，也会改变服务端看到的行为）。
+ * 需要时可用环境变量 FLOMO_USER_AGENT 覆盖。
+ */
+export function resolveUserAgent(): string {
+  return process.env.FLOMO_USER_AGENT?.trim() || USER_AGENT;
+}
+
 /** 线上 bundle 抓取失败时的兜底值，来自 2026-09 的 flomo-web 5.26.x。 */
 export const DEFAULT_CONTRACT: FlomoContract = {
   baseV1: 'https://flomoapp.com/api/v1',
@@ -108,7 +118,7 @@ export async function fetchContract(
 ): Promise<FlomoContract> {
   let html: string;
   try {
-    const response = await fetchImpl(pageUrl, { headers: { 'user-agent': USER_AGENT } });
+    const response = await fetchImpl(pageUrl, { headers: { 'user-agent': resolveUserAgent() } });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     html = await response.text();
   } catch (error) {
@@ -119,7 +129,7 @@ export async function fetchContract(
 
   let bundle: string;
   try {
-    const response = await fetchImpl(bundleUrl, { headers: { 'user-agent': USER_AGENT } });
+    const response = await fetchImpl(bundleUrl, { headers: { 'user-agent': resolveUserAgent() } });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     bundle = await response.text();
   } catch (error) {

@@ -86,7 +86,7 @@ flomo setup    # 打印引导与下面的控制台代码
 3. 导入（第 2 步已把结果复制到剪贴板，直接粘贴即可）：
 
 ```powershell
-flomo setup --import -              # 粘贴后按 Ctrl+Z 再回车结束输入
+flomo setup --import -              # 粘贴后按 Ctrl+Z 再回车（Windows）/ Ctrl+D（macOS、Linux）
 flomo setup --token <access_token>  # 也可以只给 token
 ```
 

@@ -5,6 +5,7 @@ import { ensureAuthReady } from '../../core/client.js';
 import { loadContract } from '../../core/contract.js';
 import { CONSOLE_SNIPPET, parseImportedAuth } from '../../core/onboarding.js';
 import { resolveDataDir } from '../../core/paths.js';
+import { stdinEndHint } from '../../core/platform.js';
 import { printOk } from '../output.js';
 import { readStdin, runAction } from '../runtime.js';
 
@@ -24,7 +25,7 @@ function printGuide(dataDir: string, target: string): void {
   console.log('2) 按 F12 打开 DevTools，切到 Console，粘贴执行下面这段代码：\n');
   console.log(CONSOLE_SNIPPET);
   console.log('\n3) 回到终端导入上一步的输出（它会自动复制到剪贴板，直接粘贴即可）：');
-  console.log('   flomo setup --import -      # 粘贴内容后按 Ctrl+Z 再回车结束输入');
+  console.log(`   flomo setup --import -      # 粘贴内容后按 ${stdinEndHint()}，结束输入`);
   console.log('   flomo setup --token <access_token>   # 也可以只给 token');
 }
 

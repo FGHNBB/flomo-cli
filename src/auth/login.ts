@@ -9,10 +9,15 @@ import {
 } from '../core/auth.js';
 import { FlomoError, errorMessage } from '../core/errors.js';
 import { ensureDir } from '../core/paths.js';
+import {
+  browserCandidates,
+  resolveBrowserArgument,
+  type BrowserChannel,
+} from '../core/platform.js';
 
 export const DEFAULT_LOGIN_URL = 'https://v.flomoapp.com/mine';
 
-export type BrowserChoice = 'msedge' | 'chrome' | 'chromium';
+export type BrowserChoice = BrowserChannel;
 
 export interface LoginOptions {
   dataDir: string;
@@ -37,12 +42,7 @@ interface CapturedMe {
 }
 
 function resolveCandidates(browser?: string): BrowserChoice[] {
-  const value = browser?.trim().toLowerCase();
-  if (!value) return ['msedge', 'chrome', 'chromium'];
-  if (value === 'msedge' || value === 'edge') return ['msedge'];
-  if (value === 'chrome') return ['chrome'];
-  if (value === 'chromium') return ['chromium'];
-  throw new FlomoError('USAGE', `不支持的 --browser 取值：${browser}（可选 msedge / chrome / chromium）`);
+  return resolveBrowserArgument(browser) ?? browserCandidates();
 }
 
 export async function loginAndSave(options: LoginOptions): Promise<LoginResult> {
