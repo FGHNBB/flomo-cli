@@ -1,0 +1,158 @@
+# flomo-cli
+
+非官方 flomo 命令行工具。**不使用 flomo 官方 API 服务**，而是复用网页端（`v.flomoapp.com`）的登录态与请求签名，直接调用 flomo Web 内部接口来管理笔记。
+
+## 工作原理
+
+以下行为均已对线上 flomo 实测核实，不是推测：
+
+- 鉴权：`Authorization: Bearer <localStorage.me.access_token>`，并附带 `platform`、`device-model`、`device-id` 请求头。
+- 签名：每个请求都会追加 `timestamp`、`api_key`、`app_version`、`platform`、`webp` 参数，并计算
+  `sign = md5(参数按 key 排序拼接 + 盐值)`。
+- **签名由服务端强制校验**：把盐值改错后服务端返回 `{"code": -100, "message": "sign 错误"}`。
+- 盐值与 `api_key` 在首次运行时从线上 bundle 自动提取并缓存（`contract.json`）。一旦服务端返回 `sign 错误`，
+  客户端会自动重新提取契约并重试一次，因此 flomo 轮换盐值后无需改代码。
+- Web 端**不存在 refresh_token**，没有静默续期；token 失效（401）后需要重新 `flomo auth login`。
+
+### 业务码与退出码
+
+| 现象 | 映射 | 退出码 |
+| --- | --- | --- |
+| `code: 0` | 成功 | 0 |
+| `code: -10`「请先登录」/ HTTP 401 | 鉴权失效，需 `flomo auth login` | 3 |
+| `code: -100`「sign 错误」 | 契约漂移，自动重拉后仍失败则需 `flomo doctor --refresh-contract` | 5 |
+| 其它非 0 code / HTTP 4xx-5xx | 业务错误 | 1 |
+| 网络异常 | 网络错误 | 4 |
+| 用法错误 | 参数问题 | 2 |
+
+### 实测校准结果（2026-09，flomo-web 5.26.x）
+
+| 行为 | 结论 |
+| --- | --- |
+| 列表 | `GET /api/v1/memo/updated/?limit&latest_updated_at&tz`，首次全量传 `latest_updated_at=0`；**没有** `/memo/` 列表接口 |
+| `tz` 格式 | `小时:分钟` 偏移，例如东八区 `8:0` |
+| 创建 / 更新 / 删除 | `POST /api/v2/memo`、`PUT /api/v2/memo/{slug}`、`DELETE /api/v2/memo/{slug}` |
+| 详情 | `GET /api/v1/memo/{slug}`；已删除的笔记返回 `code: -1` |
+| 删除语义 | **软删除**：记录带 `deleted_at` 留作墓碑仍在同步流里，客户端需本地过滤（本 CLI 已过滤） |
+| 笔记内容 | 网页端编辑器保存的是 HTML（如 `<p>…</p>`），API 也接受纯文本；CLI 展示与搜索时会转成纯文本，`--append` 对 HTML 笔记包装成新段落 |
+| 空响应体 | 视为成功（兼容 204 / 批量删除的无内容返回） |
+| 标签 | `GET /api/v1/tag/tree` 返回 `{ tag_tree: [...] }`；账号标签表为空时该接口返回空数组，此时 `tag list` 回退为按笔记内容统计并标注来源 |
+| 搜索 | 服务端**没有**搜索接口（网页端用本地索引），关键词搜索按页拉取后本地过滤 |
+| 无效接口 | `POST /memo/batch_force_delete` 返回「已删除」但实测不生效，未在 CLI 中暴露 |
+
+## 安装
+
+```powershell
+npm install
+npm run build
+npm link        # 可选：安装两个全局命令 flomo / flomo-memo
+```
+
+## 使用
+
+两个命令分工明确：
+
+- **`flomo-memo`**：笔记读写，只暴露 `list` / `get` / `search` / `write` / `delete` 五个命令
+- **`flomo`**：安装与诊断，提供 `auth login`、`doctor`、`tag list`
+
+```powershell
+flomo auth login          # 首次登录：打开浏览器手动登录并保存凭据
+flomo doctor              # 自检：凭据 / 契约 / 连通性
+flomo-memo list           # 列出最近 50 条笔记（正文已去壳）
+```
+
+### flomo-memo 命令
+
+输出统一为 JSON 信封：成功 `{ ok: true, command, result, meta }`，失败 `{ ok: false, command, result: null, error }`。
+
+| 命令 | 说明 |
+| --- | --- |
+| `list [count]` | 列出笔记，默认最近 50 条；`count` 可传数字或 `all`（`--list 200` / `--list all` 等价） |
+| `get <id...>` | 按笔记 ID 精确获取，支持多个 ID |
+| `search <keyword...>` | 内部读取全部笔记后做关键词匹配；**无命中时 `result` 为 `null`** |
+| `write` | 写入：**不带 ID 时新建**（写入后回读校验），带 ID 时追加；`--replace` 整体替换 |
+| `delete <id...>` | 删除笔记，支持多个 ID |
+
+通用开关：
+
+| 开关 | 说明 |
+| --- | --- |
+| `--raw` | 输出服务端原始 HTML 内容，不做任何修改 |
+| `--content-only` | 只输出正文，不做 JSON 结构化（多条之间空行分隔） |
+| `--dry-run` | 只输出内部请求计划与预览，不发起写操作 |
+| `--visible` | 把内部处理过程打印到 stderr（默认完全黑箱，stdout 只有 JSON） |
+
+```powershell
+flomo-memo list                          # 最近 50 条
+flomo-memo list 200                      # 最近 200 条
+flomo-memo list all                      # 全部
+flomo-memo get MjU4MTA0MjM0              # JSON，正文已去壳
+flomo-memo get MjU4MTA0MjM0 --raw        # 原始 HTML
+flomo-memo get MjU4MTA0MjM0 --content-only
+flomo-memo search "你好"                 # 无命中 → { "ok": true, "result": null, ... }
+flomo-memo search 关键词 --visible        # 显示内部读取与匹配过程
+flomo-memo write --context "新笔记内容"                    # 无 ID → 新建
+flomo-memo write --id MjU4MTA0MjM0 --context "追加内容"
+flomo-memo write --id id1,id2 --context "批量追加"          # 逗号或重复 --id
+flomo-memo write --id MjU4MTA0MjM0 --context "整体替换" --replace
+flomo-memo write --id MjU4MTA0MjM0 --context - < note.md   # 从 stdin 读内容
+flomo-memo delete id1 id2
+flomo-memo delete id1 --dry-run          # 只预览将被删除的内容
+```
+
+### write 的输入规则
+
+- `--id` 可重复传入，也支持逗号分隔（`--id a,b`）；**不给 ID 就是新建笔记**
+- `--context` 是写入内容，传 `-` 表示从 stdin 读取
+- 位置参数写法仍然兼容：`write a "内容"`（a 是 ID）、`write a b "内容"`（a、b 是 ID）、`write "内容"`（新建）
+- 只给 ID 不给内容 → 用法错误（退出码 2），不会静默什么都不做
+- 写入后一律**回读校验**：结果体现在 `result[].verified`，不一致会记入 `meta.failures` 并让退出码为 1
+- 新建时 `result[].id` 与 `meta.createdIds` 给出新笔记 ID
+
+批量语义：任一项失败会在 `meta.failures` 列出原因并让退出码为 `1`；全部失败时返回 `ok: false`。
+
+退出码：`0` 成功、`1` 业务错误或部分失败、`2` 用法错误、`3` 鉴权失效、`4` 网络错误、`5` 契约提取失败。
+
+## 契约自检
+
+```powershell
+npm run check:contract   # 从线上 bundle 提取 api_key/盐值/基址，对比内置默认值并刷新缓存
+flomo doctor             # 凭据 / 契约 / 接口连通性自检
+```
+
+## HTML 去壳
+
+网页端编辑器保存的笔记内容是 HTML（如 `<p>正文</p>`），CLI 会把结构剥掉，只留下正文：
+
+```powershell
+flomo-memo list                 # result[].content 默认就是去壳后的正文
+flomo-memo get <id>             # 同上
+flomo-memo get <id> --raw       # 需要原始 HTML 时才用
+flomo-memo get <id> --content-only   # 只要正文，便于管道：> note.md
+```
+
+转换规则：块级标签转换行、`<br>` 转换行、列表项转 `- `、`<hr>` 转带空行的 `---`；链接保留文本并附上 URL；图片转成 `[图片]` / `[图片：alt]`；HTML 实体（含 `&#39;`、`&#x27;` 这类数字实体）还原成字符。
+
+去壳只作用于**读取**：`list` / `get` / `search` 默认返回纯文本，`--raw` 才会拿到原始 HTML。写入（`write`）不会改写你没要求改的内容；追加时若笔记本身是 HTML，会包装成新的 `<p>` 段落。
+
+## 数据目录
+
+解析顺序：`--data-dir` → 环境变量 `FLOMO_HOME` → `<包目录>/.flomo/`。
+
+```
+.flomo/
+  auth.json        登录凭据（access_token、device_id 等）
+  state.json       Playwright storageState（备用）
+  contract.json    缓存的 api_key / 签名盐值 / 接口基址
+  profile/         浏览器持久化资料目录
+  logs/
+```
+
+`auth.json` 与 `profile/` 等价于活跃登录凭证。写入时会尽力收紧权限（Windows `icacls`、POSIX `chmod 600`），`.gitignore` 已排除整个 `.flomo/`。
+
+## 已知限制
+
+- 仅支持单账号；多账号请用 `FLOMO_HOME` 或 `--data-dir` 隔离。
+- 暂不支持图片上传（`files` 字段会照原样返回，但不能写入）。
+- 关键词搜索要按页拉取全部笔记后在本地匹配，笔记多时较慢（`--visible` 可看进度）。
+- 接口来自逆向，flomo 改版可能导致功能失效；`flomo doctor --refresh-contract` 可重新校准。

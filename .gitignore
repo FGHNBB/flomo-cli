@@ -1,0 +1,8 @@
+node_modules/
+dist/
+
+# 登录凭据与浏览器资料目录，绝对不要提交
+.flomo/
+
+*.log
+coverage/

@@ -1,0 +1,35 @@
+{
+  "name": "flomo-cli",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "非官方 flomo 命令行工具：复用网页端登录态与请求签名，调用 flomo Web API 管理笔记",
+  "bin": {
+    "flomo": "dist/cli/index.js",
+    "flomo-memo": "dist/cli/memo.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsx src/cli/index.ts",
+    "check:contract": "tsx scripts/check-contract.ts",
+    "capture:api": "tsx scripts/capture-api.ts",
+    "e2e": "tsx scripts/e2e.ts",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "commander": "^15.0.0",
+    "playwright": "^1.63.0",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.1"
+  }
+}
