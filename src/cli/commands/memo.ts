@@ -29,7 +29,8 @@ import {
   requireIds,
   resolveWriteInput,
 } from '../memo-args.js';
-import { readStdin } from '../runtime.js';
+import { readStdinUntilEnd } from '../runtime.js';
+import { stdinEndHint } from '../../core/platform.js';
 
 interface CommonFlags {
   raw?: boolean;
@@ -337,7 +338,10 @@ addDebugOptions(
 ).action(async (positionals: string[], options: WriteOptions, cmd: Command) =>
   run('write', cmd, options, async ({ client, flags, log }) => {
     const { ids, context } = resolveWriteInput(positionals, options);
-    const payload = context === '-' ? await readStdin() : context;
+    const payload =
+      context === '-'
+        ? await readStdinUntilEnd({ hint: `等待输入：粘贴内容后按 ${stdinEndHint()} 结束` })
+        : context;
     if (payload.length === 0) throw new FlomoError('USAGE', '写入内容不能为空');
     if (options.replace === true && ids.length === 0) {
       throw new FlomoError('USAGE', '--replace 需要配合 --id 使用（新建笔记没有可替换的内容）');

@@ -80,15 +80,14 @@ function handleCommanderError(error: CommanderError): void {
     return;
   }
 
-  // 参数校验失败（缺参数、未知命令等）：人类可读的 usage 仍然回吐到 stderr，
-  // stdout 保持纯 JSON 信封
-  const humanReadable = `${capturedOut}${capturedErr}`;
-  if (humanReadable.length > 0) process.stderr.write(humanReadable);
+  // 参数校验失败（缺参数、未知命令等）：commander 自己的 usage 文本不再回吐，
+  // 错误信息只出现在 stdout 的 JSON 信封里，避免终端里出现"usage + 信封"两份输出。
+  // stderr 自此只承载 --visible 的进度与告警。
   const command = String(program.args[0] ?? 'flomo');
   printErrorEnvelope(
     command,
     new FlomoError('USAGE', error.message.replace(/^error:\s*/i, '')),
-    { hint: `${command} --help` },
+    { hint: `${command} --help`, code: error.code },
   );
   process.exitCode = 2;
 }

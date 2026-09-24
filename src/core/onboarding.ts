@@ -58,6 +58,18 @@ export function classifyImportValue(value: string): SetupInput {
   return { kind: 'file', path: trimmed };
 }
 
+/** 判断缓冲区里是否已经是一份完整的 JSON 对象（用于"粘贴后回车即可"的交互体验）。 */
+export function isCompleteJson(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return false;
+  try {
+    JSON.parse(trimmed);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function firstString(...values: unknown[]): string | undefined {
   for (const value of values) {
     if (typeof value === 'string' && value.trim().length > 0) return value.trim();

@@ -8,6 +8,7 @@ import { DEFAULT_CONTRACT, type FetchLike } from '../src/core/contract';
 import {
   AUTH_VERIFY_TTL_MS,
   classifyImportValue,
+  isCompleteJson,
   parseImportedAuth,
   shouldVerifyAuth,
 } from '../src/core/onboarding';
@@ -92,6 +93,21 @@ describe('classifyImportValue', () => {
       kind: 'file',
       path: 'C:\\tmp\\auth.json',
     });
+  });
+});
+
+describe('isCompleteJson（粘贴后回车即结束输入的判定）', () => {
+  it('完整对象视为可结束（允许前后空白与多行）', () => {
+    expect(isCompleteJson('{"accessToken":"tok"}')).toBe(true);
+    expect(isCompleteJson('  {"a":1}  ')).toBe(true);
+    expect(isCompleteJson('{\n  "a": 1\n}\n')).toBe(true);
+  });
+
+  it('未闭合、空串、裸 token、数组都视为未完成', () => {
+    expect(isCompleteJson('{"a":1')).toBe(false);
+    expect(isCompleteJson('')).toBe(false);
+    expect(isCompleteJson('20112390|abcdef')).toBe(false);
+    expect(isCompleteJson('[1,2]')).toBe(false);
   });
 });
 

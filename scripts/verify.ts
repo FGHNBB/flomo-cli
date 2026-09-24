@@ -52,6 +52,8 @@ interface Expect {
   stdoutIncludes?: string[];
   plainText?: boolean;
   stderrIncludes?: string[];
+  /** 断言 stderr 为空（usage 不应重复输出） */
+  stderrEmpty?: boolean;
   /** 断言 stdout 里只有一份输出（帮助不能再以裸文本重复出现） */
   singleJsonOutput?: boolean;
 }
@@ -205,6 +207,15 @@ function evaluate(testCase: Case, result: RunResult): CheckResult[] {
     });
   }
 
+  if (testCase.expect.stderrEmpty === true) {
+    const trimmedErr = result.stderr.trim();
+    checks.push({
+      label: 'stderr 为空（不重复输出 usage）',
+      ok: trimmedErr === '',
+      detail: trimmedErr === '' ? undefined : `stderr：${trimmedErr.slice(0, 160)}`,
+    });
+  }
+
   return checks;
 }
 
@@ -268,11 +279,21 @@ function buildCases(ctx: {
     } });
   add({ id: 'G11', group: '全局', title: '--version 仍为纯文本（不套信封）', args: ['--version'],
     expect: { plainText: true, stdoutIncludes: ['0.3.0'] } });
-  add({ id: 'G12', group: '全局', title: 'delete 缺参数 → 信封 + stderr 带 usage', args: ['delete'],
+  add({ id: 'G12', group: '全局', title: 'delete 缺参数 → 只有一份 JSON 信封', args: ['delete'],
     expect: {
       exit: 2,
       json: expectJsonError('delete', 'USAGE'),
-      stderrIncludes: ['missing required argument'],
+      stderrEmpty: true,
+      singleJsonOutput: true,
+    } });
+  add({ id: 'G13', group: '全局', title: '选项缺取值 setup --import → 只有一份 JSON 信封',
+    args: ['setup', '--import'],
+    expect: {
+      exit: 2,
+      json: expectJsonError('setup', 'USAGE'),
+      stdoutIncludes: ['argument missing'],
+      stderrEmpty: true,
+      singleJsonOutput: true,
     } });
 
   /* ------------------------------------------------------------ list */

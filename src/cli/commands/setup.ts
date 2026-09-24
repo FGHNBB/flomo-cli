@@ -8,7 +8,7 @@ import { resolveDataDir } from '../../core/paths.js';
 import { readClipboardText, stdinEndHint } from '../../core/platform.js';
 import { FlomoError } from '../../core/errors.js';
 import { printOk } from '../output.js';
-import { commandLabel, readStdin, runAction } from '../runtime.js';
+import { commandLabel, readStdin, readStdinUntilEnd, runAction } from '../runtime.js';
 
 interface SetupOptions {
   printCode?: boolean;
@@ -28,7 +28,7 @@ function printGuide(dataDir: string, target: string): void {
   console.log(CONSOLE_SNIPPET);
   console.log('\n3) 回到终端导入上一步的输出（它会自动复制到剪贴板，直接粘贴即可）：');
   console.log('   flomo setup --clipboard      # 直接从剪贴板读取（最省事）');
-  console.log(`   flomo setup --import -       # 手动粘贴，按 ${stdinEndHint()} 结束输入`);
+  console.log(`   flomo setup --import -       # 粘贴后直接回车即可（也可按 ${stdinEndHint()} 结束输入）`);
   console.log('   flomo setup --token <access_token>   # 也可以只给 token');
   console.log('   flomo setup --import \'{"accessToken":"..."}\'   # 内联 JSON 必须带引号');
 }
@@ -78,7 +78,10 @@ export function registerSetupCommand(program: Command): void {
         if (options.import !== undefined) {
           const input = classifyImportValue(options.import);
           if (input.kind === 'stdin') {
-            rawInput = await readStdin();
+            rawInput = await readStdinUntilEnd({
+              stopWhenJson: true,
+              hint: `等待粘贴：贴入控制台 JSON 后直接回车即可（也可按 ${stdinEndHint()} 结束输入）`,
+            });
           } else if (input.kind === 'json') {
             rawInput = input.text;
           } else {

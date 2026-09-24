@@ -64,7 +64,9 @@ npm link        # 可选：把 flomo 安装为全局命令
   都会输出统一的 JSON 信封，帮助文本在 `result.help` 里（`result.target` 指明是哪个命令的帮助）；
   裸执行时额外带 `meta.reason`。全程只有一份输出，不会既打印帮助又返回错误信封。
 - `flomo --version` 保持纯文本（脚本惯例）。
-- 参数错误（未知命令、缺参数）stdout 是 JSON 错误信封，人类可读的 usage 输出到 stderr。
+- 参数错误（未知命令、缺参数）只输出一份 JSON 错误信封，`error.message` 是原因、`meta.hint` 指向 `--help`；
+  不再把 usage 文本重复写到 stderr。**stdout 恒为一份 JSON**（`--version` 与 `--content-only` 除外），
+  stderr 只承载交互式提示（如等待粘贴）、`--visible` 的进度与告警。
 
 ## 首次设置（获取 token）
 
@@ -105,7 +107,7 @@ flomo setup    # 打印引导与下面的控制台代码
 
 ```powershell
 flomo setup --clipboard                                     # 直接从剪贴板读取（推荐）
-flomo setup --import -                                      # 手动粘贴，按 Ctrl+Z 再回车（Windows）/ Ctrl+D（macOS、Linux）
+flomo setup --import -                                      # 粘贴后直接回车即可（也可按 Ctrl+Z / Ctrl+D 结束输入）
 flomo setup --token <access_token>                          # 只给 token
 flomo setup --import '{"accessToken":"...","deviceId":"..."}'  # 内联 JSON：单引号不能省
 ```

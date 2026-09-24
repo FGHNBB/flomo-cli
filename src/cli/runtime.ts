@@ -1,6 +1,7 @@
 import type { Command } from 'commander';
 import { createClient, type CreateClientResult } from '../core/client.js';
 import { toFlomoError } from '../core/errors.js';
+import { isCompleteJson } from '../core/onboarding.js';
 import { printErrorEnvelope } from './envelope.js';
 
 export interface GlobalOptions {
@@ -53,4 +54,28 @@ export async function readStdin(): Promise<string> {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
   }
   return Buffer.concat(chunks).toString('utf8');
+}
+
+/**
+ * 显式等待用户输入（用于 `--import -` / `--context -` 这类明确要求读标准输入的场景）。
+ * 与 readStdin 的区别：即使 stdin 是交互式终端也会真的等待，而不是立刻返回空串。
+ *
+ * - 交互式终端下先打印一行提示，避免看起来像卡住
+ * - stopWhenJson 为真且输入已构成完整 JSON 时立即结束，这样"粘贴后回车"即可，
+ *   不必记住 Ctrl+Z / Ctrl+D；否则读到 EOF 为止
+ */
+export async function readStdinUntilEnd(
+  options: { stopWhenJson?: boolean; hint?: string } = {},
+): Promise<string> {
+  const interactive = process.stdin.isTTY === true;
+  if (interactive && options.hint) process.stderr.write(`${options.hint}\n`);
+
+  const chunks: string[] = [];
+  let text = '';
+  for await (const chunk of process.stdin) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk));
+    text = chunks.join('');
+    if (interactive && options.stopWhenJson === true && isCompleteJson(text)) break;
+  }
+  return text;
 }
