@@ -1,7 +1,7 @@
 import type { Command } from 'commander';
 import { createClient, type CreateClientResult } from '../core/client.js';
 import { toFlomoError } from '../core/errors.js';
-import { printError } from './output.js';
+import { printErrorEnvelope } from './envelope.js';
 
 export interface GlobalOptions {
   dataDir?: string;
@@ -10,6 +10,13 @@ export interface GlobalOptions {
 
 export function globalOptions(cmd: Command): GlobalOptions {
   return cmd.optsWithGlobals() as GlobalOptions;
+}
+
+/** 稳定的命令标签：子命令用「父 子」（如 auth login），顶层命令用自身名。 */
+export function commandLabel(cmd: Command): string {
+  const parent = cmd.parent;
+  if (parent?.parent) return `${parent.name()} ${cmd.name()}`;
+  return cmd.name();
 }
 
 export async function runAction(
@@ -21,7 +28,7 @@ export async function runAction(
     await action(globals);
   } catch (error) {
     const flomoError = toFlomoError(error);
-    printError(flomoError, Boolean(globals.json));
+    printErrorEnvelope(commandLabel(cmd), flomoError);
     process.exitCode = flomoError.exitCode;
   }
 }

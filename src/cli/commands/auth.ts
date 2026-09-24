@@ -6,7 +6,7 @@ import { FlomoError } from '../../core/errors.js';
 import { parseImportedAuth } from '../../core/onboarding.js';
 import { resolveDataDir } from '../../core/paths.js';
 import { printOk } from '../output.js';
-import { readStdin, runAction, warnTo, withClient } from '../runtime.js';
+import { commandLabel, readStdin, runAction, warnTo, withClient } from '../runtime.js';
 
 export function registerAuthCommands(program: Command): void {
   const auth = program.command('auth').description('登录态管理（凭据来自 flomo 网页端）');
@@ -30,6 +30,7 @@ export function registerAuthCommands(program: Command): void {
         for (const warning of result.warnings) warnTo(globals)(warning);
 
         printOk(
+          commandLabel(cmd),
           {
             dataDir,
             authFile: authFile(dataDir),
@@ -61,6 +62,7 @@ export function registerAuthCommands(program: Command): void {
         const me = await client.call<Record<string, unknown>>('GET', '/user/me');
 
         printOk(
+          commandLabel(cmd),
           {
             dataDir,
             accessToken: `${local.accessToken.slice(0, 8)}…${local.accessToken.slice(-4)}`,
@@ -107,6 +109,7 @@ export function registerAuthCommands(program: Command): void {
           for (const warning of saveAuth(dataDir, auth)) warnTo(globals)(warning);
 
           printOk(
+            commandLabel(cmd),
             { dataDir, authFile: authFile(dataDir), deviceId: auth.deviceId },
             Boolean(globals.json),
             () => {
@@ -123,7 +126,7 @@ export function registerAuthCommands(program: Command): void {
       runAction(cmd, async (globals) => {
         const dataDir = resolveDataDir(globals.dataDir);
         const removed = clearAuth(dataDir);
-        printOk({ dataDir, removed }, Boolean(globals.json), () => {
+        printOk(commandLabel(cmd), { dataDir, removed }, Boolean(globals.json), () => {
           if (removed.length === 0) console.log('（没有需要删除的凭据文件）');
           else console.log(`✔ 已删除：${removed.join(', ')}`);
         });

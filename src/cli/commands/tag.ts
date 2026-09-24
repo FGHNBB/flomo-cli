@@ -1,7 +1,7 @@
 import { Command } from 'commander';
 import { listTagsWithFallback } from '../../core/tags.js';
 import { printOk, renderTags } from '../output.js';
-import { runAction, withClient } from '../runtime.js';
+import { commandLabel, runAction, withClient } from '../runtime.js';
 
 export function registerTagCommands(program: Command): void {
   const tag = program.command('tag').description('标签查询');
@@ -13,11 +13,16 @@ export function registerTagCommands(program: Command): void {
       runAction(cmd, async (globals) => {
         const { client } = await withClient(globals);
         const result = await listTagsWithFallback(client);
-        printOk({ source: result.source, count: result.tags.length, tags: result.tags }, Boolean(globals.json), () => {
-          const fallbackNote = result.source === 'memos' ? '（tag/tree 为空，按笔记内容统计）' : '';
-          console.log(`共 ${result.tags.length} 个标签${fallbackNote}：`);
-          console.log(renderTags(result.tags));
-        });
+        printOk(
+          commandLabel(cmd),
+          { source: result.source, count: result.tags.length, tags: result.tags },
+          Boolean(globals.json),
+          () => {
+            const fallbackNote = result.source === 'memos' ? '（tag/tree 为空，按笔记内容统计）' : '';
+            console.log(`共 ${result.tags.length} 个标签${fallbackNote}：`);
+            console.log(renderTags(result.tags));
+          },
+        );
       }),
     );
 
@@ -30,7 +35,7 @@ export function registerTagCommands(program: Command): void {
         const result = await listTagsWithFallback(client);
         const needle = name.replace(/^#/, '').toLowerCase();
         const found = result.tags.find((tag) => tag.name.toLowerCase() === needle) ?? null;
-        printOk({ name, source: result.source, found }, Boolean(globals.json), () => {
+        printOk(commandLabel(cmd), { name, source: result.source, found }, Boolean(globals.json), () => {
           if (!found) {
             console.log(`未找到标签：${name}`);
             return;

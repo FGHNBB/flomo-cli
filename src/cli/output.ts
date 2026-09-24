@@ -1,28 +1,19 @@
-import type { FlomoError } from '../core/errors.js';
 import type { FlatTag } from '../core/tags.js';
+import { printEnvelope } from './envelope.js';
 
-export function printJson(value: unknown): void {
-  console.log(JSON.stringify(value, null, 2));
-}
-
-export function printError(error: FlomoError, json: boolean): void {
+/**
+ * 统一的成功输出：--json 时走 { ok, command, result, meta } 信封，否则走人类可读输出。
+ * 笔记类命令恒为 JSON，不经过这里。
+ */
+export function printOk(
+  command: string,
+  result: unknown,
+  json: boolean,
+  human: () => void,
+  meta: Record<string, unknown> = {},
+): void {
   if (json) {
-    printJson({
-      ok: false,
-      error: {
-        kind: error.kind,
-        message: error.message,
-        details: error.details ?? null,
-      },
-    });
-    return;
-  }
-  console.error(`✖ ${error.message}`);
-}
-
-export function printOk(data: unknown, json: boolean, human: () => void): void {
-  if (json) {
-    printJson({ ok: true, data });
+    printEnvelope(command, result, meta);
     return;
   }
   human();

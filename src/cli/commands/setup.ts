@@ -7,7 +7,7 @@ import { CONSOLE_SNIPPET, parseImportedAuth } from '../../core/onboarding.js';
 import { resolveDataDir } from '../../core/paths.js';
 import { stdinEndHint } from '../../core/platform.js';
 import { printOk } from '../output.js';
-import { readStdin, runAction } from '../runtime.js';
+import { commandLabel, readStdin, runAction } from '../runtime.js';
 
 interface SetupOptions {
   printCode?: boolean;
@@ -46,6 +46,7 @@ export function registerSetupCommand(program: Command): void {
 
         if (options.printCode) {
           printOk(
+            commandLabel(cmd),
             { dataDir, authFile: target, consoleCode: CONSOLE_SNIPPET },
             Boolean(globals.json),
             () => {
@@ -68,6 +69,7 @@ export function registerSetupCommand(program: Command): void {
 
         if (rawInput === undefined || rawInput.trim().length === 0) {
           printOk(
+            commandLabel(cmd),
             { dataDir, authFile: target, consoleCode: CONSOLE_SNIPPET, configured: false },
             Boolean(globals.json),
             () => printGuide(dataDir, target),
@@ -94,6 +96,7 @@ export function registerSetupCommand(program: Command): void {
 
         if (options.verify === false) {
           printOk(
+            commandLabel(cmd),
             { dataDir, authFile: target, deviceId: auth.deviceId, verified: false },
             Boolean(globals.json),
             () => console.log(`✔ 已写入 ${target}（按你的要求跳过校验）`),
@@ -112,6 +115,7 @@ export function registerSetupCommand(program: Command): void {
         });
 
         printOk(
+          commandLabel(cmd),
           {
             dataDir,
             authFile: target,
@@ -128,7 +132,7 @@ export function registerSetupCommand(program: Command): void {
             console.log(
               `  账号：${result.auth.nickname ?? '(未获取昵称)'}  userId=${result.auth.userId ?? '?'}`,
             );
-            console.log('  接下来可以执行：flomo-memo list');
+            console.log('  接下来可以执行：flomo list');
           },
         );
       }),

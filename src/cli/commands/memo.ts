@@ -1,7 +1,6 @@
-#!/usr/bin/env node
-import { Command, CommanderError } from 'commander';
-import { createClient, type FlomoClient } from '../core/client.js';
-import { FlomoError, toFlomoError, type FlomoErrorKind } from '../core/errors.js';
+import { Command } from 'commander';
+import { createClient, type FlomoClient } from '../../core/client.js';
+import { FlomoError, toFlomoError, type FlomoErrorKind } from '../../core/errors.js';
 import {
   appendToContent,
   batchDeleteMemos,
@@ -13,8 +12,8 @@ import {
   memoContent,
   memoSlug,
   updateMemo,
-} from '../core/memos.js';
-import { resolveDataDir } from '../core/paths.js';
+} from '../../core/memos.js';
+import { resolveDataDir } from '../../core/paths.js';
 import {
   makeLogger,
   printContents,
@@ -22,15 +21,15 @@ import {
   printErrorEnvelope,
   toNoteOutput,
   type NoteOutput,
-} from './envelope.js';
+} from '../envelope.js';
 import {
   DEFAULT_LIST_COUNT,
   collectIds,
   parseListCount,
   requireIds,
   resolveWriteInput,
-} from './memo-args.js';
-import { readStdin } from './runtime.js';
+} from '../memo-args.js';
+import { readStdin } from '../runtime.js';
 
 interface CommonFlags {
   raw?: boolean;
@@ -58,8 +57,6 @@ interface Failure {
   message: string;
   kind?: FlomoErrorKind;
 }
-
-const VERSION = '0.2.0';
 
 function addContentOptions(command: Command): Command {
   return command
@@ -150,14 +147,8 @@ function finishBatch(
   process.exitCode = 1;
 }
 
+/** 这里只定义命令；实际挂载到 flomo 根命令，见文件末尾 registerMemoCommands。 */
 const program = new Command();
-
-program
-  .name('flomo-memo')
-  .description('flomo 笔记读写 CLI：默认对 HTML 去壳，输出 JSON，支持批量')
-  .version(VERSION)
-  .option('--data-dir <path>', '数据目录（默认与 flomo CLI 共用）')
-  .showHelpAfterError();
 
 /* ---------------------------------------------------------------- list */
 
@@ -551,32 +542,7 @@ addDebugOptions(
   }),
 );
 
-/** exitOverride 是按 Command 生效的，子命令也要逐个设置，才能统一走 JSON 信封。 */
-function applyExitOverride(command: Command): void {
-  command.exitOverride();
-  for (const sub of command.commands) applyExitOverride(sub);
-}
-
-applyExitOverride(program);
-
-try {
-  await program.parseAsync(process.argv);
-} catch (error) {
-  if (error instanceof CommanderError) {
-    if (error.exitCode === 0) {
-      // --help / --version 已经输出到 stdout
-      process.exitCode = 0;
-    } else {
-      // 参数校验失败（缺参数、未知命令等）也要走 JSON 信封，保持 stdout 恒为 JSON
-      const command = program.args[0] ?? 'flomo-memo';
-      printErrorEnvelope(
-        String(command),
-        new FlomoError('USAGE', error.message.replace(/^error:\s*/i, '')),
-        { hint: `${command} --help` },
-      );
-      process.exitCode = 2;
-    }
-  } else {
-    throw error;
-  }
+/** 把这五个笔记命令挂到目标程序（合并后的 flomo 根命令）。 */
+export function registerMemoCommands(target: Command): void {
+  for (const command of program.commands) target.addCommand(command);
 }

@@ -45,16 +45,16 @@
 ```powershell
 npm install
 npm run build
-npm link        # 可选：安装两个全局命令 flomo / flomo-memo
+npm link        # 可选：把 flomo 安装为全局命令
 ```
 
 ### 运行方式
 
 | 方式 | 命令 | 说明 |
 | --- | --- | --- |
-| 全局命令（日常推荐） | `npm link` 后：`flomo-memo list` / `flomo setup` | 一次链接，之后任意目录可用 |
-| 直接跑编译产物 | `npm run build` 后：`node dist/cli/memo.js list` / `node dist/cli/index.js setup` | 不污染全局 |
-| 免构建跑源码 | `npm run dev:memo -- list` / `npm run dev -- setup` | tsx 直接执行 TS，改完即生效 |
+| 全局命令（日常推荐） | `npm link` 后：`flomo list` / `flomo setup` | 一次链接，之后任意目录可用 |
+| 直接跑编译产物 | `npm run build` 后：`node dist/cli/index.js list` | 不污染全局 |
+| 免构建跑源码 | `npm run dev -- list` | tsx 直接执行 TS，改完即生效 |
 
 取消全局链接：`npm unlink -g flomo-cli`
 
@@ -104,18 +104,19 @@ flomo setup --token <access_token>  # 也可以只给 token
 
 ## 使用
 
-两个命令分工明确：
+只有一个命令 `flomo`，按用途分两组：
 
-- **`flomo-memo`**：笔记读写，只暴露 `list` / `get` / `search` / `write` / `delete` 五个命令
-- **`flomo`**：首次设置与诊断，提供 `setup`、`auth login`、`doctor`、`tag list`
+- **笔记读写**：`list` / `get` / `search` / `write` / `delete`（恒为 JSON 输出）
+- **设置与诊断**：`setup` / `auth` / `doctor` / `tag`（默认人类可读，加 `--json` 走同一套信封）
 
 ```powershell
-flomo auth login          # 首次登录：打开浏览器手动登录并保存凭据
+flomo setup               # 首次设置：取 token
 flomo doctor              # 自检：凭据 / 契约 / 连通性
-flomo-memo list           # 列出最近 50 条笔记（正文已去壳）
+flomo list                # 列出最近 50 条笔记（正文已去壳）
+flomo auth login          # 备选：打开浏览器手动登录并保存凭据
 ```
 
-### flomo-memo 命令
+### 笔记命令
 
 输出统一为 JSON 信封：成功 `{ ok: true, command, result, meta }`，失败 `{ ok: false, command, result: null, error }`。
 
@@ -137,21 +138,21 @@ flomo-memo list           # 列出最近 50 条笔记（正文已去壳）
 | `--visible` | 把内部处理过程打印到 stderr（默认完全黑箱，stdout 只有 JSON） |
 
 ```powershell
-flomo-memo list                          # 最近 50 条
-flomo-memo list 200                      # 最近 200 条
-flomo-memo list all                      # 全部
-flomo-memo get MjU4MTA0MjM0              # JSON，正文已去壳
-flomo-memo get MjU4MTA0MjM0 --raw        # 原始 HTML
-flomo-memo get MjU4MTA0MjM0 --content-only
-flomo-memo search "你好"                 # 无命中 → { "ok": true, "result": null, ... }
-flomo-memo search 关键词 --visible        # 显示内部读取与匹配过程
-flomo-memo write --context "新笔记内容"                    # 无 ID → 新建
-flomo-memo write --id MjU4MTA0MjM0 --context "追加内容"
-flomo-memo write --id id1,id2 --context "批量追加"          # 逗号或重复 --id
-flomo-memo write --id MjU4MTA0MjM0 --context "整体替换" --replace
-flomo-memo write --id MjU4MTA0MjM0 --context - < note.md   # 从 stdin 读内容
-flomo-memo delete id1 id2
-flomo-memo delete id1 --dry-run          # 只预览将被删除的内容
+flomo list                          # 最近 50 条
+flomo list 200                      # 最近 200 条
+flomo list all                      # 全部
+flomo get MjU4MTA0MjM0              # JSON，正文已去壳
+flomo get MjU4MTA0MjM0 --raw        # 原始 HTML
+flomo get MjU4MTA0MjM0 --content-only
+flomo search "你好"                 # 无命中 → { "ok": true, "result": null, ... }
+flomo search 关键词 --visible        # 显示内部读取与匹配过程
+flomo write --context "新笔记内容"                    # 无 ID → 新建
+flomo write --id MjU4MTA0MjM0 --context "追加内容"
+flomo write --id id1,id2 --context "批量追加"          # 逗号或重复 --id
+flomo write --id MjU4MTA0MjM0 --context "整体替换" --replace
+flomo write --id MjU4MTA0MjM0 --context - < note.md   # 从 stdin 读内容
+flomo delete id1 id2
+flomo delete id1 --dry-run          # 只预览将被删除的内容
 ```
 
 ### write 的输入规则
@@ -179,10 +180,10 @@ flomo doctor             # 凭据 / 契约 / 接口连通性自检
 网页端编辑器保存的笔记内容是 HTML（如 `<p>正文</p>`），CLI 会把结构剥掉，只留下正文：
 
 ```powershell
-flomo-memo list                 # result[].content 默认就是去壳后的正文
-flomo-memo get <id>             # 同上
-flomo-memo get <id> --raw       # 需要原始 HTML 时才用
-flomo-memo get <id> --content-only   # 只要正文，便于管道：> note.md
+flomo list                 # result[].content 默认就是去壳后的正文
+flomo get <id>             # 同上
+flomo get <id> --raw       # 需要原始 HTML 时才用
+flomo get <id> --content-only   # 只要正文，便于管道：> note.md
 ```
 
 转换规则：块级标签转换行、`<br>` 转换行、列表项转 `- `、`<hr>` 转带空行的 `---`；链接保留文本并附上 URL；图片转成 `[图片]` / `[图片：alt]`；HTML 实体（含 `&#39;`、`&#x27;` 这类数字实体）还原成字符。
@@ -198,7 +199,7 @@ flomo-memo get <id> --content-only   # 只要正文，便于管道：> note.md
 - 配置目录里没有 `auth.json` → 直接返回 AUTH 错误（退出码 3），消息里给出 `flomo setup` 指引，不会偷偷创建任何文件
 - 已有 `auth.json` → 先调用一次 `/user/me` 测试可用性，并把结果（`verifiedAt`、账号信息）写回文件
 - 校验结果 12 小时内有效，期间不再重复请求；token 过期时校验失败并提示重新获取
-- `flomo-memo --dry-run` 承诺不发请求，因此跳过这次联网校验
+- 笔记命令的 `--dry-run` 承诺不发请求，因此跳过这次联网校验
 
 ```
 .flomo/

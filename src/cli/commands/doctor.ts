@@ -7,7 +7,7 @@ import { normalizeMemoList } from '../../core/memos.js';
 import { resolveDataDir } from '../../core/paths.js';
 import { FlomoError } from '../../core/errors.js';
 import { printOk } from '../output.js';
-import { runAction, warnTo } from '../runtime.js';
+import { commandLabel, runAction, warnTo } from '../runtime.js';
 
 interface Check {
   name: string;
@@ -32,7 +32,7 @@ export function registerDoctorCommand(program: Command): void {
           detail: auth ? `${authFile(dataDir)}（device-id=${auth.deviceId}）` : '缺少凭据，请执行 flomo auth login',
         });
         if (!auth) {
-          printOk({ dataDir, checks }, Boolean(globals.json), () => {
+          printOk(commandLabel(cmd), { dataDir, checks }, Boolean(globals.json), () => {
             for (const check of checks) console.log(`${check.ok ? '✔' : '✖'} ${check.name}: ${check.detail}`);
           });
           throw new FlomoError('AUTH', `未找到凭据（${authFile(dataDir)}），请先执行 flomo auth login`);
@@ -99,7 +99,7 @@ export function registerDoctorCommand(program: Command): void {
           checks,
         };
 
-        printOk(data, Boolean(globals.json), () => {
+        printOk(commandLabel(cmd), data, Boolean(globals.json), () => {
           console.log(`数据目录：${dataDir}`);
           for (const check of checks) {
             console.log(`${check.ok ? '✔' : '✖'} ${check.name}: ${check.detail}`);
