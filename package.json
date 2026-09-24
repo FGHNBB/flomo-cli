@@ -15,6 +15,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "tsx src/cli/index.ts",
+    "dev:memo": "tsx src/cli/memo.ts",
     "check:contract": "tsx scripts/check-contract.ts",
     "capture:api": "tsx scripts/capture-api.ts",
     "e2e": "tsx scripts/e2e.ts",

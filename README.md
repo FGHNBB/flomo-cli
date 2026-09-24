@@ -48,6 +48,16 @@ npm run build
 npm link        # 可选：安装两个全局命令 flomo / flomo-memo
 ```
 
+### 运行方式
+
+| 方式 | 命令 | 说明 |
+| --- | --- | --- |
+| 全局命令（日常推荐） | `npm link` 后：`flomo-memo list` / `flomo setup` | 一次链接，之后任意目录可用 |
+| 直接跑编译产物 | `npm run build` 后：`node dist/cli/memo.js list` / `node dist/cli/index.js setup` | 不污染全局 |
+| 免构建跑源码 | `npm run dev:memo -- list` / `npm run dev -- setup` | tsx 直接执行 TS，改完即生效 |
+
+取消全局链接：`npm unlink -g flomo-cli`
+
 ## 首次设置（获取 token）
 
 本项目不提供账号密码登录，也**不使用官方 API**：凭据需要你从浏览器里取出一次。
