@@ -13,6 +13,8 @@ export const authSchema = z.object({
   userId: z.union([z.string(), z.number()]).optional(),
   nickname: z.string().optional(),
   savedAt: z.string().min(1),
+  /** 上次验证可用性的时间；首次启动与过期后会自动校验 */
+  verifiedAt: z.string().optional(),
 });
 
 export type AuthData = z.infer<typeof authSchema>;

@@ -3,6 +3,7 @@ import { Command } from 'commander';
 import { loginAndSave } from '../../auth/login.js';
 import { authFile, buildAuth, clearAuth, readAuth, saveAuth } from '../../core/auth.js';
 import { FlomoError } from '../../core/errors.js';
+import { parseImportedAuth } from '../../core/onboarding.js';
 import { resolveDataDir } from '../../core/paths.js';
 import { printOk } from '../output.js';
 import { readStdin, runAction, warnTo, withClient } from '../runtime.js';
@@ -86,20 +87,22 @@ export function registerAuthCommands(program: Command): void {
     .action(
       async (options: { token?: string; deviceId?: string; deviceModel?: string }, cmd: Command) =>
         runAction(cmd, async (globals) => {
-          const token = (options.token ?? process.env.FLOMO_TOKEN ?? (await readStdin())).trim();
-          if (!token) {
-            throw new FlomoError(
-              'USAGE',
-              '未提供 token：请使用 --token、FLOMO_TOKEN 环境变量，或通过管道传入',
-            );
-          }
+          const rawInput = options.token ?? process.env.FLOMO_TOKEN ?? (await readStdin());
+          const imported = parseImportedAuth(rawInput);
 
           const dataDir = resolveDataDir(globals.dataDir);
           fs.mkdirSync(dataDir, { recursive: true });
           const auth = buildAuth({
-            accessToken: token,
-            ...(options.deviceId !== undefined ? { deviceId: options.deviceId } : {}),
-            ...(options.deviceModel !== undefined ? { deviceModel: options.deviceModel } : {}),
+            accessToken: imported.accessToken,
+            ...(options.deviceId ?? imported.deviceId
+              ? { deviceId: (options.deviceId ?? imported.deviceId)! }
+              : {}),
+            ...(imported.platform !== undefined ? { platform: imported.platform } : {}),
+            ...(options.deviceModel ?? imported.deviceModel
+              ? { deviceModel: (options.deviceModel ?? imported.deviceModel)! }
+              : {}),
+            ...(imported.userId !== undefined ? { userId: imported.userId } : {}),
+            ...(imported.nickname !== undefined ? { nickname: imported.nickname } : {}),
           });
           for (const warning of saveAuth(dataDir, auth)) warnTo(globals)(warning);
 

@@ -4,6 +4,7 @@ export * from './sign.js';
 export * from './tz.js';
 export * from './contract.js';
 export * from './auth.js';
+export * from './onboarding.js';
 export * from './http.js';
 export * from './client.js';
 export * from './memos.js';

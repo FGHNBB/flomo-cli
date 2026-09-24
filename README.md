@@ -48,12 +48,56 @@ npm run build
 npm link        # 可选：安装两个全局命令 flomo / flomo-memo
 ```
 
+## 首次设置（获取 token）
+
+本项目不提供账号密码登录，也**不使用官方 API**：凭据需要你从浏览器里取出一次。
+
+```powershell
+flomo setup    # 打印引导与下面的控制台代码
+```
+
+1. 浏览器登录 <https://v.flomoapp.com/mine>
+2. 按 `F12` 打开 DevTools → `Console`，粘贴执行：
+
+```js
+(() => {
+  const me = JSON.parse(localStorage.getItem('me') || '{}');
+  if (!me.access_token) {
+    console.error('未检测到 access_token：请先完成 flomo 登录');
+    return null;
+  }
+  const ua = navigator.userAgent;
+  const auth = {
+    accessToken: me.access_token,
+    deviceId: localStorage.getItem('device_id') || '',
+    platform: 'Web',
+    deviceModel: ua.includes('Edg/') ? 'Edge' : ua.includes('Chrome/') ? 'Chrome' : 'Web',
+    userId: me.id ?? me.user_id,
+    nickname: me.nickname,
+    savedAt: new Date().toISOString()
+  };
+  const json = JSON.stringify(auth);
+  if (typeof copy === 'function') { copy(json); console.log('已复制到剪贴板'); }
+  console.log(json);
+  return auth;
+})()
+```
+
+3. 导入（第 2 步已把结果复制到剪贴板，直接粘贴即可）：
+
+```powershell
+flomo setup --import -              # 粘贴后按 Ctrl+Z 再回车结束输入
+flomo setup --token <access_token>  # 也可以只给 token
+```
+
+导入后会立即调用 `/user/me` 校验：通过则写入 `auth.json` 并记录 `verifiedAt`，失败则报错并提示重取 token。
+
 ## 使用
 
 两个命令分工明确：
 
 - **`flomo-memo`**：笔记读写，只暴露 `list` / `get` / `search` / `write` / `delete` 五个命令
-- **`flomo`**：安装与诊断，提供 `auth login`、`doctor`、`tag list`
+- **`flomo`**：首次设置与诊断，提供 `setup`、`auth login`、`doctor`、`tag list`
 
 ```powershell
 flomo auth login          # 首次登录：打开浏览器手动登录并保存凭据
@@ -135,9 +179,16 @@ flomo-memo get <id> --content-only   # 只要正文，便于管道：> note.md
 
 去壳只作用于**读取**：`list` / `get` / `search` 默认返回纯文本，`--raw` 才会拿到原始 HTML。写入（`write`）不会改写你没要求改的内容；追加时若笔记本身是 HTML，会包装成新的 `<p>` 段落。
 
-## 数据目录
+## 配置目录与首次启动
 
 解析顺序：`--data-dir` → 环境变量 `FLOMO_HOME` → `<包目录>/.flomo/`。
+
+首次启动行为：
+
+- 配置目录里没有 `auth.json` → 直接返回 AUTH 错误（退出码 3），消息里给出 `flomo setup` 指引，不会偷偷创建任何文件
+- 已有 `auth.json` → 先调用一次 `/user/me` 测试可用性，并把结果（`verifiedAt`、账号信息）写回文件
+- 校验结果 12 小时内有效，期间不再重复请求；token 过期时校验失败并提示重新获取
+- `flomo-memo --dry-run` 承诺不发请求，因此跳过这次联网校验
 
 ```
 .flomo/

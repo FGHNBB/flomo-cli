@@ -1,7 +1,8 @@
 import path from 'node:path';
 import { FlomoError, errorMessage } from './errors.js';
 import { loadContract, type ContractState, type FetchLike, type FlomoContract } from './contract.js';
-import { requireAuth, type AuthData } from './auth.js';
+import { authFile, readAuth, saveAuth, type AuthData } from './auth.js';
+import { invalidAuthMessage, missingAuthMessage, shouldVerifyAuth } from './onboarding.js';
 import {
   buildHeaders,
   buildSignedParams,
@@ -140,7 +141,10 @@ export class FlomoClient implements ApiCaller {
     const payload = await this.request<T>(method, requestPath, options);
 
     if (payload.status === 401) {
-      throw new FlomoError('AUTH', '登录状态已失效（401），请重新执行 flomo auth login');
+      throw new FlomoError(
+        'AUTH',
+        '登录状态已失效（HTTP 401）：请重新获取 token（flomo setup 或 flomo auth login）',
+      );
     }
     if (payload.status >= 400) {
       throw new FlomoError(
@@ -153,7 +157,7 @@ export class FlomoClient implements ApiCaller {
       if (AUTH_BUSINESS_CODES.has(payload.code)) {
         throw new FlomoError(
           'AUTH',
-          `${payload.message || '登录状态无效'}（业务码 ${payload.code}），请重新执行 flomo auth login`,
+          `${payload.message || '登录状态无效'}（业务码 ${payload.code}）：请重新获取 token（flomo setup 或 flomo auth login）`,
           { details: { code: payload.code } },
         );
       }
@@ -226,7 +230,10 @@ export class FlomoClient implements ApiCaller {
     const contentType = response.headers.get('content-type') ?? '';
 
     if (response.status === 401) {
-      throw new FlomoError('AUTH', '登录状态已失效（401），请重新执行 flomo auth login');
+      throw new FlomoError(
+        'AUTH',
+        '登录状态已失效（HTTP 401）：请重新获取 token（flomo setup 或 flomo auth login）',
+      );
     }
     // 部分接口（如批量删除）成功时返回空 body / 204，不能当成解析失败
     if (text.trim() === '') {
@@ -284,11 +291,103 @@ export interface CreateClientOptions {
   fetchImpl?: FetchLike;
   onWarn?: (message: string) => void;
   timeoutMs?: number;
+  /** 是否允许联网校验鉴权文件（--dry-run 这类只应看计划的场景传 false） */
+  verifyAuth?: boolean;
+}
+
+export interface EnsureAuthOptions {
+  dataDir: string;
+  contract: FlomoContract;
+  fetchImpl?: FetchLike;
+  verify?: boolean;
+  onWarn?: (message: string) => void;
+}
+
+export interface EnsureAuthResult {
+  auth: AuthData;
+  /** 本次是否真的联网校验过 */
+  verified: boolean;
+  warnings: string[];
+}
+
+export interface VerifyAuthResult {
+  userId?: string | number;
+  nickname?: string;
+}
+
+/** 用 /user/me 验证鉴权文件是否可用；失效时抛出带修复指引的 AUTH 错误。 */
+export async function verifyAuthToken(options: {
+  dataDir: string;
+  auth: AuthData;
+  contract: FlomoContract;
+  fetchImpl?: FetchLike;
+  onWarn?: (message: string) => void;
+}): Promise<VerifyAuthResult> {
+  const client = new FlomoClient({
+    dataDir: options.dataDir,
+    auth: options.auth,
+    contract: options.contract,
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    ...(options.onWarn ? { onWarn: options.onWarn } : {}),
+  });
+
+  let me: Record<string, unknown>;
+  try {
+    me = await client.call<Record<string, unknown>>('GET', '/user/me');
+  } catch (error) {
+    if (error instanceof FlomoError && error.kind === 'AUTH') {
+      throw new FlomoError('AUTH', invalidAuthMessage(error.message), { cause: error });
+    }
+    throw error;
+  }
+
+  const info: VerifyAuthResult = {};
+  const id = me.id ?? me.user_id;
+  if (typeof id === 'string' || typeof id === 'number') info.userId = id;
+  const name = me.name ?? me.nickname;
+  if (typeof name === 'string' && name.length > 0) info.nickname = name;
+  return info;
+}
+
+/**
+ * 首次启动引导：
+ * - 配置目录里没有 auth.json → 报错并给出取 token 的指引
+ * - 有 auth.json 但从未校验 / 校验过期 → 联网测试可用性，并把校验时间写回
+ */
+export async function ensureAuthReady(options: EnsureAuthOptions): Promise<EnsureAuthResult> {
+  const auth = readAuth(options.dataDir);
+  if (!auth) {
+    throw new FlomoError('AUTH', missingAuthMessage(options.dataDir, authFile(options.dataDir)));
+  }
+
+  if (options.verify === false || !shouldVerifyAuth(auth)) {
+    return { auth, verified: false, warnings: [] };
+  }
+
+  const info = await verifyAuthToken({
+    dataDir: options.dataDir,
+    auth,
+    contract: options.contract,
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    ...(options.onWarn ? { onWarn: options.onWarn } : {}),
+  });
+
+  const updated: AuthData = {
+    ...auth,
+    verifiedAt: new Date().toISOString(),
+    ...(info.userId !== undefined ? { userId: info.userId } : {}),
+    ...(info.nickname !== undefined ? { nickname: info.nickname } : {}),
+  };
+  const warnings = saveAuth(options.dataDir, updated);
+  options.onWarn?.(
+    `鉴权文件校验通过${info.nickname ? `（${info.nickname}）` : ''}：${authFile(options.dataDir)}`,
+  );
+
+  return { auth: updated, verified: true, warnings };
 }
 
 export async function createClient(options: CreateClientOptions = {}): Promise<CreateClientResult> {
   const dataDir = resolveDataDir(options.dataDir);
-  const auth = requireAuth(dataDir);
   const contractState = await loadContract(dataDir, {
     refresh: options.refreshContract,
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
@@ -297,16 +396,25 @@ export async function createClient(options: CreateClientOptions = {}): Promise<C
   const warnings = [...contractState.warnings];
   for (const warning of warnings) options.onWarn?.(warning);
 
+  const authResult = await ensureAuthReady({
+    dataDir,
+    contract: contractState.contract,
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    ...(options.onWarn ? { onWarn: options.onWarn } : {}),
+    ...(options.verifyAuth !== undefined ? { verify: options.verifyAuth } : {}),
+  });
+  warnings.push(...authResult.warnings);
+
   const client = new FlomoClient({
     dataDir,
-    auth,
+    auth: authResult.auth,
     contract: contractState.contract,
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     ...(options.onWarn ? { onWarn: options.onWarn } : {}),
   });
 
-  return { client, auth, dataDir, contractState, warnings };
+  return { client, auth: authResult.auth, dataDir, contractState, warnings };
 }
 
 export function dataFile(dataDir: string, name: string): string {

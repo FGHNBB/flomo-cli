@@ -93,6 +93,8 @@ async function run(
     const { client, warnings } = await createClient({
       dataDir,
       onWarn: (message) => console.error(`! ${message}`),
+      // dry-run 承诺"不发起请求"，因此不做联网校验
+      verifyAuth: !resolved.dryRun,
     });
     for (const warning of warnings) console.error(`! ${warning}`);
     log(`数据目录：${dataDir}`);
