@@ -295,6 +295,13 @@ function buildCases(ctx: {
       stderrEmpty: true,
       singleJsonOutput: true,
     } });
+  add({ id: 'G14', group: '全局', title: '--human 时额外把 usage 写到 stderr', args: ['--human', 'delete'],
+    expect: {
+      exit: 2,
+      json: expectJsonError('delete', 'USAGE'),
+      stderrIncludes: ['missing required argument'],
+      singleJsonOutput: true,
+    } });
 
   /* ------------------------------------------------------------ list */
   add({ id: 'L1', group: 'list', title: '默认列出最近 50 条', args: ['list'],

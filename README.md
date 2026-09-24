@@ -67,6 +67,8 @@ npm link        # 可选：把 flomo 安装为全局命令
 - 参数错误（未知命令、缺参数）只输出一份 JSON 错误信封，`error.message` 是原因、`meta.hint` 指向 `--help`；
   不再把 usage 文本重复写到 stderr。**stdout 恒为一份 JSON**（`--version` 与 `--content-only` 除外），
   stderr 只承载交互式提示（如等待粘贴）、`--visible` 的进度与告警。
+- 终端用户如果希望同时看到人类可读的 usage，加 `--human`：
+  `flomo --human delete` → stdout 仍是 JSON 信封，stderr 追加 usage 文本。
 
 ## 首次设置（获取 token）
 

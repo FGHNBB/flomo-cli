@@ -18,6 +18,7 @@ program
   .version('0.3.0')
   .option('--data-dir <path>', '数据目录（默认 <包目录>/.flomo，可用 FLOMO_HOME 覆盖）')
   .option('--json', '以 JSON 输出（笔记类命令恒为 JSON）')
+  .option('--human', '参数错误时额外把人类可读的 usage 写到 stderr（默认只输出 JSON）')
   .showHelpAfterError();
 
 registerMemoCommands(program);
@@ -59,6 +60,11 @@ function helpTarget(): string {
   return cleaned.join(' ').trim() || 'flomo';
 }
 
+/** `--human` 放在命令前后都应生效，因此直接看 argv，而不依赖 commander 的解析结果。 */
+function humanModeRequested(): boolean {
+  return process.argv.slice(2).includes('--human');
+}
+
 function handleCommanderError(error: CommanderError): void {
   // 帮助：无论 --help / help <cmd> / <cmd> --help / 裸执行，都只输出一份 JSON 信封
   if (error.code === 'commander.helpDisplayed' || error.code === 'commander.help') {
@@ -83,6 +89,11 @@ function handleCommanderError(error: CommanderError): void {
   // 参数校验失败（缺参数、未知命令等）：commander 自己的 usage 文本不再回吐，
   // 错误信息只出现在 stdout 的 JSON 信封里，避免终端里出现"usage + 信封"两份输出。
   // stderr 自此只承载 --visible 的进度与告警。
+  // 例外：显式加了 --human 时，把人类可读的 usage 一并写到 stderr（供终端用户查看）。
+  if (humanModeRequested()) {
+    const humanReadable = `${capturedOut}${capturedErr}`;
+    if (humanReadable.length > 0) process.stderr.write(humanReadable);
+  }
   const command = String(program.args[0] ?? 'flomo');
   printErrorEnvelope(
     command,
