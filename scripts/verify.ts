@@ -52,6 +52,8 @@ interface Expect {
   stdoutIncludes?: string[];
   plainText?: boolean;
   stderrIncludes?: string[];
+  /** 断言 stdout 里只有一份输出（帮助不能再以裸文本重复出现） */
+  singleJsonOutput?: boolean;
 }
 
 interface Case {
@@ -165,8 +167,6 @@ function evaluate(testCase: Case, result: RunResult): CheckResult[] {
       const failure = testCase.expect.json(parsed.value);
       checks.push({ label: 'JSON 内容符合预期', ok: failure === null, detail: failure ?? undefined });
     }
-  } else {
-    checks.push({ label: 'stdout 是可解析的 JSON', ok: true, detail: '本用例不校验 JSON' });
   }
 
   if (testCase.expect.plainText === true) {
@@ -195,6 +195,16 @@ function evaluate(testCase: Case, result: RunResult): CheckResult[] {
     });
   }
 
+  if (testCase.expect.singleJsonOutput === true) {
+    const startsWithJson = result.stdout.trimStart().startsWith('{');
+    const hasBareHelp = /^Usage:/m.test(result.stdout);
+    checks.push({
+      label: '只输出一份（stdout 以 { 开头、无裸帮助文本）',
+      ok: startsWithJson && !hasBareHelp,
+      detail: `开头：${JSON.stringify(result.stdout.slice(0, 40))}`,
+    });
+  }
+
   return checks;
 }
 
@@ -216,10 +226,25 @@ function buildCases(ctx: {
   /* ------------------------------------------------------------ 全局 */
   add({ id: 'G1', group: '全局', title: '--version 输出版本号', args: ['--version'],
     expect: { stdoutIncludes: ['0.3.0'] } });
-  add({ id: 'G2', group: '全局', title: '--help 列出全部 9 个命令', args: ['--help'],
-    expect: { stdoutIncludes: ['list', 'get', 'search', 'write', 'delete', 'setup', 'auth', 'tag', 'doctor'] } });
+  add({ id: 'G2', group: '全局', title: '--help 以 JSON 信封返回全部命令', args: ['--help'],
+    expect: {
+      json: expectJsonOk('help', (d) => {
+        if (d.result.target !== 'flomo') return `target=${d.result.target}`;
+        const missing = ['list', 'get', 'search', 'write', 'delete', 'setup', 'auth', 'tag', 'doctor']
+          .filter((name) => !d.result.help.includes(name));
+        return missing.length === 0 ? null : `帮助里缺少：${missing.join(', ')}`;
+      }),
+      singleJsonOutput: true,
+    } });
   add({ id: 'G3', group: '全局', title: '子命令帮助 flomo help list', args: ['help', 'list'],
-    expect: { stdoutIncludes: ['默认最近 50 条'] } });
+    expect: {
+      json: expectJsonOk('help', (d) =>
+        d.result.target === 'list' && d.result.help.includes('默认最近 50 条')
+          ? null
+          : `target=${d.result.target}`,
+      ),
+      singleJsonOutput: true,
+    } });
   add({ id: 'G4', group: '全局', title: '未知命令 → 用法错误信封', args: ['nonsense'],
     expect: { exit: 2, json: expectJsonError('nonsense', 'USAGE') } });
   add({ id: 'G5', group: '全局', title: '缺少必需参数 flomo get', args: ['get'],
@@ -231,6 +256,24 @@ function buildCases(ctx: {
   add({ id: 'G8', group: '全局', title: '配置目录无凭据 → AUTH 并指向 setup',
     args: ['list', '--data-dir', ctx.emptyDir],
     expect: { exit: 3, json: expectJsonError('list', 'AUTH'), stdoutIncludes: ['flomo setup'] } });
+  add({ id: 'G9', group: '全局', title: '裸执行 flomo → 只输出一份帮助信封', args: [],
+    expect: {
+      json: expectJsonOk('help', (d) => (d.meta.reason ? null : '缺少 reason 说明')),
+      singleJsonOutput: true,
+    } });
+  add({ id: 'G10', group: '全局', title: 'list --help 指向该子命令', args: ['list', '--help'],
+    expect: {
+      json: expectJsonOk('help', (d) => (d.result.target === 'list' ? null : `target=${d.result.target}`)),
+      singleJsonOutput: true,
+    } });
+  add({ id: 'G11', group: '全局', title: '--version 仍为纯文本（不套信封）', args: ['--version'],
+    expect: { plainText: true, stdoutIncludes: ['0.3.0'] } });
+  add({ id: 'G12', group: '全局', title: 'delete 缺参数 → 信封 + stderr 带 usage', args: ['delete'],
+    expect: {
+      exit: 2,
+      json: expectJsonError('delete', 'USAGE'),
+      stderrIncludes: ['missing required argument'],
+    } });
 
   /* ------------------------------------------------------------ list */
   add({ id: 'L1', group: 'list', title: '默认列出最近 50 条', args: ['list'],

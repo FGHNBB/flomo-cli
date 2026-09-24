@@ -58,6 +58,14 @@ npm link        # 可选：把 flomo 安装为全局命令
 
 取消全局链接：`npm unlink -g flomo-cli`
 
+帮助与版本：
+
+- `flomo --help`、`flomo help <command>`、`flomo <command> --help`、以及**不带任何参数**执行，
+  都会输出统一的 JSON 信封，帮助文本在 `result.help` 里（`result.target` 指明是哪个命令的帮助）；
+  裸执行时额外带 `meta.reason`。全程只有一份输出，不会既打印帮助又返回错误信封。
+- `flomo --version` 保持纯文本（脚本惯例）。
+- 参数错误（未知命令、缺参数）stdout 是 JSON 错误信封，人类可读的 usage 输出到 stderr。
+
 ## 首次设置（获取 token）
 
 本项目不提供账号密码登录，也**不使用官方 API**：凭据需要你从浏览器里取出一次。
