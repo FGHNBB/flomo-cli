@@ -40,6 +40,24 @@ export interface ImportedAuthFields {
   nickname?: string;
 }
 
+export type SetupInput =
+  | { kind: 'stdin' }
+  | { kind: 'json'; text: string }
+  | { kind: 'file'; path: string };
+
+/**
+ * `--import` 的取值有三种形态：
+ * - `-`：从标准输入读
+ * - 以 `{` 开头：直接当 JSON 字面量（PowerShell 里需要引号包住，否则会被当成脚本块）
+ * - 其它：当成文件路径
+ */
+export function classifyImportValue(value: string): SetupInput {
+  const trimmed = value.trim();
+  if (trimmed === '-') return { kind: 'stdin' };
+  if (trimmed.startsWith('{')) return { kind: 'json', text: trimmed };
+  return { kind: 'file', path: trimmed };
+}
+
 function firstString(...values: unknown[]): string | undefined {
   for (const value of values) {
     if (typeof value === 'string' && value.trim().length > 0) return value.trim();

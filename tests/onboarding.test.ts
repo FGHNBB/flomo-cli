@@ -7,9 +7,11 @@ import { ensureAuthReady } from '../src/core/client';
 import { DEFAULT_CONTRACT, type FetchLike } from '../src/core/contract';
 import {
   AUTH_VERIFY_TTL_MS,
+  classifyImportValue,
   parseImportedAuth,
   shouldVerifyAuth,
 } from '../src/core/onboarding';
+import { clipboardCommands } from '../src/core/platform';
 
 function tmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'flomo-onboarding-'));
@@ -69,6 +71,44 @@ describe('parseImportedAuth', () => {
     expect(() => parseImportedAuth('   ')).toThrowError(/导入内容为空/);
     expect(() => parseImportedAuth('{not json')).toThrowError(/无法解析/);
     expect(() => parseImportedAuth('a b c')).toThrowError(/不应包含空白字符/);
+  });
+});
+
+describe('classifyImportValue', () => {
+  it('- 表示标准输入', () => {
+    expect(classifyImportValue('-')).toEqual({ kind: 'stdin' });
+  });
+
+  it('以 { 开头视为内联 JSON（允许两侧空白）', () => {
+    expect(classifyImportValue('  {"accessToken":"tok"}  ')).toEqual({
+      kind: 'json',
+      text: '{"accessToken":"tok"}',
+    });
+  });
+
+  it('其它情况视为文件路径', () => {
+    expect(classifyImportValue('./auth.json')).toEqual({ kind: 'file', path: './auth.json' });
+    expect(classifyImportValue('C:\\tmp\\auth.json')).toEqual({
+      kind: 'file',
+      path: 'C:\\tmp\\auth.json',
+    });
+  });
+});
+
+describe('clipboardCommands', () => {
+  it('Windows 用 powershell Get-Clipboard', () => {
+    expect(clipboardCommands('win32')[0]).toEqual({
+      command: 'powershell',
+      args: ['-NoProfile', '-Command', 'Get-Clipboard'],
+    });
+  });
+
+  it('macOS 用 pbpaste', () => {
+    expect(clipboardCommands('darwin')[0]?.command).toBe('pbpaste');
+  });
+
+  it('Linux 依次尝试 wl-paste 与 xclip', () => {
+    expect(clipboardCommands('linux').map((item) => item.command)).toEqual(['wl-paste', 'xclip']);
   });
 });
 

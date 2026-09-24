@@ -381,6 +381,15 @@ function buildCases(ctx: {
   add({ id: 'P6', group: 'setup', title: '--no-verify 只写入不校验',
     args: ['setup', '--token', ctx.auth.accessToken, '--no-verify', '--data-dir', path.join(ctx.emptyDir, 'setup-noverify'), '--json'],
     expect: { json: expectJsonOk('setup', (d) => (d.result.verified === false ? null : 'verified 应为 false')) } });
+  add({ id: 'P12', group: 'setup', title: '--import 内联 JSON 并校验',
+    args: ['setup', '--import', JSON.stringify({ accessToken: ctx.auth.accessToken, deviceId: 'inline-device', platform: 'Web', deviceModel: 'Chrome' }), '--data-dir', path.join(ctx.emptyDir, 'setup-inline'), '--json'],
+    expect: { json: expectJsonOk('setup', (d) => (d.result.verified === true ? null : 'verified 不为 true')) } });
+  add({ id: 'P13', group: 'setup', title: '--import 指向不存在的文件 → 给出三种写法',
+    args: ['setup', '--import', './no-such-auth.json', '--data-dir', path.join(ctx.emptyDir, 'setup-missing')],
+    expect: { exit: 2, json: expectJsonError('setup', 'USAGE'), stdoutIncludes: ['三种写法'] } });
+  add({ id: 'P14', group: 'setup', title: '--import 与 --clipboard 互斥',
+    args: ['setup', '--import', '-', '--clipboard'],
+    expect: { exit: 2, json: expectJsonError('setup', 'USAGE'), stdoutIncludes: ['只能选一个'] } });
   add({ id: 'P7', group: 'auth', title: 'auth status 报告登录态有效', args: ['auth', 'status'],
     expect: { stdoutIncludes: ['登录态有效'] } });
   add({ id: 'P8', group: 'auth', title: 'auth status --json 信封统一', args: ['--json', 'auth', 'status'],

@@ -101,12 +101,17 @@ flomo setup    # 打印引导与下面的控制台代码
 })()
 ```
 
-3. 导入（第 2 步已把结果复制到剪贴板，直接粘贴即可）：
+3. 导入（第 2 步已把结果复制到剪贴板），四种方式任选：
 
 ```powershell
-flomo setup --import -              # 粘贴后按 Ctrl+Z 再回车（Windows）/ Ctrl+D（macOS、Linux）
-flomo setup --token <access_token>  # 也可以只给 token
+flomo setup --clipboard                                     # 直接从剪贴板读取（推荐）
+flomo setup --import -                                      # 手动粘贴，按 Ctrl+Z 再回车（Windows）/ Ctrl+D（macOS、Linux）
+flomo setup --token <access_token>                          # 只给 token
+flomo setup --import '{"accessToken":"...","deviceId":"..."}'  # 内联 JSON：单引号不能省
 ```
+
+> Windows PowerShell 会把**不加引号**的 `{...}` 当成脚本块解析，于是报 `ParserError`（此时 CLI 还没启动）。
+> 要内联 JSON 就必须用单引号包住；懒得处理引号就直接用 `--clipboard`。
 
 导入后会立即调用 `/user/me` 校验：通过则写入 `auth.json` 并记录 `verifiedAt`，失败则报错并提示重取 token。
 

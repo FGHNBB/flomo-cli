@@ -3,6 +3,7 @@
  * 注意：这里只影响"默认值选择"，不改变任何已实测的接口协议常量。
  */
 import { FlomoError } from './errors.js';
+import { execFileSync } from 'node:child_process';
 
 export type BrowserChannel = 'msedge' | 'chrome' | 'chromium';
 
@@ -37,4 +38,37 @@ export function stdinEndHint(platform: NodeJS.Platform = process.platform): stri
 /** 交互式浏览器登录在本平台是否默认可用（仅用于提示文案）。 */
 export function browserLoginSupported(platform: NodeJS.Platform = process.platform): boolean {
   return platform === 'win32' || platform === 'darwin' || platform === 'linux';
+}
+
+export interface ClipboardCommand {
+  command: string;
+  args: string[];
+}
+
+/** 各平台读取剪贴板的候选命令（按顺序尝试）。 */
+export function clipboardCommands(platform: NodeJS.Platform = process.platform): ClipboardCommand[] {
+  if (platform === 'win32') {
+    return [{ command: 'powershell', args: ['-NoProfile', '-Command', 'Get-Clipboard'] }];
+  }
+  if (platform === 'darwin') return [{ command: 'pbpaste', args: [] }];
+  return [
+    { command: 'wl-paste', args: [] },
+    { command: 'xclip', args: ['-selection', 'clipboard', '-o'] },
+  ];
+}
+
+/** 读取剪贴板文本；全部候选失败时返回 null（由调用方给出可操作的提示）。 */
+export function readClipboardText(platform: NodeJS.Platform = process.platform): string | null {
+  for (const candidate of clipboardCommands(platform)) {
+    try {
+      const text = execFileSync(candidate.command, candidate.args, {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      if (text.trim().length > 0) return text;
+    } catch {
+      /* 试下一个候选 */
+    }
+  }
+  return null;
 }
