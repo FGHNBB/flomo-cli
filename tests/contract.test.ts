@@ -138,6 +138,21 @@ describe('契约缓存', () => {
     expect(state.warnings[0]).toMatch(/契约提取失败/);
   });
 
+  it('配置目录不可写时仍使用抓到的契约，只给出告警（容器/只读挂载场景）', async () => {
+    const unwritable = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'flomo-contract-ro-')), 'not-a-dir');
+    fs.writeFileSync(unwritable, 'x', 'utf8');
+
+    const state = await loadContract(unwritable, {
+      fetchImpl: fakeFetch({
+        'https://v.flomoapp.com/mine': { body: PAGE_HTML },
+        'https://resource.flomoapp.com/flomo-web/js/index.9635b9da.js': { body: BUNDLE_FIXTURE },
+      }),
+    });
+    expect(state.source).toBe('fetched');
+    expect(state.contract.signSalt).toBe(DEFAULT_CONTRACT.signSalt);
+    expect(state.warnings[0]).toMatch(/契约缓存写入失败/);
+  });
+
   it('无缓存且抓取失败时退回内置默认值', async () => {
     const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flomo-contract-empty-'));
     const state = await loadContract(emptyDir, {

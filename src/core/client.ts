@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { FlomoError, errorMessage } from './errors.js';
 import { loadContract, type ContractState, type FetchLike, type FlomoContract } from './contract.js';
-import { authFile, readAuth, saveAuth, type AuthData } from './auth.js';
+import { authFile, resolveAuth, saveAuth, type AuthData, type AuthSource } from './auth.js';
 import { invalidAuthMessage, missingAuthMessage, shouldVerifyAuth } from './onboarding.js';
 import {
   buildHeaders,
@@ -280,6 +280,8 @@ export class FlomoClient implements ApiCaller {
 export interface CreateClientResult {
   client: FlomoClient;
   auth: AuthData;
+  /** 凭据来源：file / env:FLOMO_AUTH_JSON / env:FLOMO_AUTH_FILE / env:FLOMO_TOKEN */
+  authSource: AuthSource;
   dataDir: string;
   contractState: ContractState;
   warnings: string[];
@@ -308,6 +310,8 @@ export interface EnsureAuthResult {
   /** 本次是否真的联网校验过 */
   verified: boolean;
   warnings: string[];
+  /** 凭据来源：文件 or 环境变量 */
+  source: AuthSource;
 }
 
 export interface VerifyAuthResult {
@@ -355,13 +359,17 @@ export async function verifyAuthToken(options: {
  * - 有 auth.json 但从未校验 / 校验过期 → 联网测试可用性，并把校验时间写回
  */
 export async function ensureAuthReady(options: EnsureAuthOptions): Promise<EnsureAuthResult> {
-  const auth = readAuth(options.dataDir);
-  if (!auth) {
+  const resolved = resolveAuth(options.dataDir);
+  if (!resolved) {
     throw new FlomoError('AUTH', missingAuthMessage(options.dataDir, authFile(options.dataDir)));
   }
 
-  if (options.verify === false || !shouldVerifyAuth(auth)) {
-    return { auth, verified: false, warnings: [] };
+  const { auth } = resolved;
+
+  // 环境变量注入的凭据是只读的：没有地方缓存校验结果，因此不做预检。
+  // 真正发请求时若已失效会照常返回 AUTH 错误；需要显式校验可以用 flomo doctor。
+  if (resolved.readOnly || options.verify === false || !shouldVerifyAuth(auth)) {
+    return { auth, verified: false, warnings: [], source: resolved.source };
   }
 
   const info = await verifyAuthToken({
@@ -383,7 +391,7 @@ export async function ensureAuthReady(options: EnsureAuthOptions): Promise<Ensur
     `鉴权文件校验通过${info.nickname ? `（${info.nickname}）` : ''}：${authFile(options.dataDir)}`,
   );
 
-  return { auth: updated, verified: true, warnings };
+  return { auth: updated, verified: true, warnings, source: resolved.source };
 }
 
 export async function createClient(options: CreateClientOptions = {}): Promise<CreateClientResult> {
@@ -414,7 +422,14 @@ export async function createClient(options: CreateClientOptions = {}): Promise<C
     ...(options.onWarn ? { onWarn: options.onWarn } : {}),
   });
 
-  return { client, auth: authResult.auth, dataDir, contractState, warnings };
+  return {
+    client,
+    auth: authResult.auth,
+    authSource: authResult.source,
+    dataDir,
+    contractState,
+    warnings,
+  };
 }
 
 export function dataFile(dataDir: string, name: string): string {

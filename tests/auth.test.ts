@@ -1,8 +1,16 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { authFile, buildAuth, clearAuth, readAuth, requireAuth, saveAuth } from '../src/core/auth';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  authFile,
+  buildAuth,
+  clearAuth,
+  readAuth,
+  requireAuth,
+  resolveAuth,
+  saveAuth,
+} from '../src/core/auth';
 
 function tmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'flomo-auth-'));
@@ -56,5 +64,86 @@ describe('buildAuth', () => {
     const auth = buildAuth({ accessToken: 'tok', userId: 42, nickname: '阿吉' });
     expect(auth.userId).toBe(42);
     expect(auth.nickname).toBe('阿吉');
+  });
+});
+
+describe('resolveAuth（凭据来源解析）', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('既没有环境变量也没有文件 → null', () => {
+    expect(resolveAuth(tmpDir())).toBeNull();
+  });
+
+  it('只有文件 → source=file 且可写', () => {
+    const dir = tmpDir();
+    saveAuth(dir, buildAuth({ accessToken: 'file-token', deviceId: 'dev-file' }));
+    const resolved = resolveAuth(dir);
+    expect(resolved).toMatchObject({ source: 'file', readOnly: false });
+    expect(resolved?.auth.accessToken).toBe('file-token');
+  });
+
+  it('FLOMO_TOKEN 裸 token → 只读，deviceId 自动生成', () => {
+    vi.stubEnv('FLOMO_TOKEN', 'env-token');
+    const resolved = resolveAuth(tmpDir());
+    expect(resolved).toMatchObject({ source: 'env:FLOMO_TOKEN', readOnly: true });
+    expect(resolved?.auth.accessToken).toBe('env-token');
+    expect(resolved?.auth.deviceId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('FLOMO_AUTH_JSON 保留 deviceId/platform/deviceModel', () => {
+    vi.stubEnv(
+      'FLOMO_AUTH_JSON',
+      JSON.stringify({
+        accessToken: 'json-token',
+        deviceId: 'dev-json',
+        platform: 'Web',
+        deviceModel: 'Edge',
+        userId: 42,
+      }),
+    );
+    const resolved = resolveAuth(tmpDir());
+    expect(resolved).toMatchObject({ source: 'env:FLOMO_AUTH_JSON', readOnly: true });
+    expect(resolved?.auth).toMatchObject({
+      accessToken: 'json-token',
+      deviceId: 'dev-json',
+      deviceModel: 'Edge',
+      userId: 42,
+    });
+  });
+
+  it('FLOMO_AUTH_FILE 从外部文件读取，不复制进配置目录', () => {
+    const external = path.join(tmpDir(), 'external-auth.json');
+    fs.writeFileSync(
+      external,
+      JSON.stringify({ accessToken: 'ext-token', deviceId: 'dev-ext', platform: 'Web', deviceModel: 'Chrome' }),
+      'utf8',
+    );
+    vi.stubEnv('FLOMO_AUTH_FILE', external);
+
+    const dir = tmpDir();
+    const resolved = resolveAuth(dir);
+    expect(resolved).toMatchObject({ source: 'env:FLOMO_AUTH_FILE', readOnly: true, path: external });
+    expect(resolved?.auth.accessToken).toBe('ext-token');
+    expect(fs.existsSync(authFile(dir))).toBe(false);
+  });
+
+  it('FLOMO_AUTH_FILE 指向不存在的文件 → AUTH 错误点名该变量', () => {
+    vi.stubEnv('FLOMO_AUTH_FILE', path.join(tmpDir(), 'missing.json'));
+    expect(() => resolveAuth(tmpDir())).toThrowError(/FLOMO_AUTH_FILE/);
+  });
+
+  it('环境变量优先于配置目录里的文件', () => {
+    const dir = tmpDir();
+    saveAuth(dir, buildAuth({ accessToken: 'file-token' }));
+    vi.stubEnv('FLOMO_TOKEN', 'env-token');
+    expect(resolveAuth(dir)?.auth.accessToken).toBe('env-token');
+    expect(resolveAuth(dir)?.source).toBe('env:FLOMO_TOKEN');
+  });
+
+  it('环境变量内容非法 → AUTH 错误并点明变量名', () => {
+    vi.stubEnv('FLOMO_TOKEN', '{这不是 JSON');
+    expect(() => resolveAuth(tmpDir())).toThrowError(/FLOMO_TOKEN 解析失败/);
   });
 });

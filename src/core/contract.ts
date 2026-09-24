@@ -206,7 +206,13 @@ export async function loadContract(
 
   try {
     const contract = await fetchContract(options.fetchImpl ?? fetch);
-    const warnings = saveContract(dataDir, contract);
+    // 配置目录可能不可写（容器 / 只读挂载）：缓存失败只告警，不影响本次使用抓到的契约
+    let warnings: string[];
+    try {
+      warnings = saveContract(dataDir, contract);
+    } catch (error) {
+      warnings = [`契约缓存写入失败（不影响本次使用）：${errorMessage(error)}`];
+    }
     return { contract, source: 'fetched', warnings };
   } catch (error) {
     const warning = `契约提取失败：${errorMessage(error)}`;

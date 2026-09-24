@@ -227,6 +227,7 @@ function buildCases(ctx: {
   tag: string;
   tempWithAuth: string;
   emptyDir: string;
+  envDir: string;
 }): Case[] {
   const cases: Case[] = [];
   const add = (testCase: Case): void => {
@@ -446,6 +447,40 @@ function buildCases(ctx: {
   add({ id: 'D3', group: 'doctor', title: 'doctor --refresh-contract 重新提取契约',
     args: ['doctor', '--refresh-contract', '--json'],
     expect: { json: expectJsonOk('doctor', (d) => (d.result.contractSource === 'fetched' ? null : `contractSource=${d.result.contractSource}`)) } });
+
+  /* --------------------------------------------- 机器自动化（环境变量） */
+  const authJson = JSON.stringify({
+    accessToken: ctx.auth.accessToken,
+    deviceId: 'env-device',
+    platform: 'Web',
+    deviceModel: 'Edge',
+  });
+  add({ id: 'M1', group: '机器自动化', title: 'FLOMO_AUTH_JSON 注入即可用（配置目录为空）',
+    args: ['list', '1', '--data-dir', ctx.envDir],
+    env: { FLOMO_AUTH_JSON: authJson },
+    expect: { json: expectJsonOk('list') } });
+  add({ id: 'M2', group: '机器自动化', title: 'FLOMO_TOKEN 只给裸 token 也能用',
+    args: ['list', '1', '--data-dir', ctx.envDir],
+    env: { FLOMO_TOKEN: ctx.auth.accessToken },
+    expect: { json: expectJsonOk('list') } });
+  add({ id: 'M3', group: '机器自动化', title: 'auth status 报告来源为环境变量且只读',
+    args: ['--json', 'auth', 'status', '--data-dir', ctx.envDir],
+    env: { FLOMO_AUTH_JSON: authJson },
+    expect: { json: expectJsonOk('auth status', (d) =>
+      d.result.source === 'env:FLOMO_AUTH_JSON' && d.result.readOnly === true
+        ? null
+        : `source=${d.result.source} readOnly=${d.result.readOnly}`) } });
+  add({ id: 'M4', group: '机器自动化', title: 'doctor 的 auth 检查项显示凭据来源',
+    args: ['--json', 'doctor', '--data-dir', ctx.envDir],
+    env: { FLOMO_AUTH_JSON: authJson },
+    expect: { json: expectJsonOk('doctor', (d) => {
+      const authCheck = d.result.checks.find((item: any) => item.name === 'auth');
+      return authCheck?.detail?.includes('env:FLOMO_AUTH_JSON') ? null : `auth 检查项=${JSON.stringify(authCheck)}`;
+    }) } });
+  add({ id: 'M5', group: '机器自动化', title: '环境变量内容非法 → AUTH 点明变量名',
+    args: ['list', '1', '--data-dir', ctx.envDir],
+    env: { FLOMO_TOKEN: '{这不是 JSON' },
+    expect: { exit: 3, json: expectJsonError('list', 'AUTH'), stdoutIncludes: ['FLOMO_TOKEN'] } });
 
   return cases;
 }
@@ -673,7 +708,8 @@ const tempWithAuth = path.join(tempRoot, 'with-auth');
 const driftDir = path.join(tempRoot, 'drift');
 const unreachableDir = path.join(tempRoot, 'unreachable');
 const expiredDir = path.join(tempRoot, 'expired');
-for (const dir of [emptyDir, tempWithAuth, driftDir, unreachableDir, expiredDir]) {
+const envDir = path.join(tempRoot, 'env-only');
+for (const dir of [emptyDir, tempWithAuth, driftDir, unreachableDir, expiredDir, envDir]) {
   fs.mkdirSync(dir, { recursive: true });
 }
 fs.copyFileSync(authFile(dataDir), path.join(tempWithAuth, 'auth.json'));
@@ -727,6 +763,7 @@ const cases = buildCases({
   tag: MARKER,
   tempWithAuth,
   emptyDir,
+  envDir,
 });
 
 console.log(`准备：临时笔记 ${noteAId} / ${noteBId}，用例 ${cases.length} 条，起始存活笔记 ${beforeCount} 条\n`);
@@ -768,12 +805,16 @@ async function scenario(input: {
   title: string;
   args: string[];
   stdin?: string;
+  env?: Record<string, string>;
   expectExit?: number;
   expectJson?: (data: any) => string | null;
   after?: (data: any, run: RunResult) => Promise<CheckResult[]> | CheckResult[];
   note?: string;
 }): Promise<any> {
-  const run = await runCli(input.args, input.stdin !== undefined ? { stdin: input.stdin } : {});
+  const run = await runCli(input.args, {
+    ...(input.stdin !== undefined ? { stdin: input.stdin } : {}),
+    ...(input.env !== undefined ? { env: input.env } : {}),
+  });
   const expectedExit = input.expectExit ?? 0;
   const checks: CheckResult[] = [
     { label: `退出码 = ${expectedExit}`, ok: run.exitCode === expectedExit, detail: `实际 ${run.exitCode}` },
@@ -1042,6 +1083,29 @@ await scenario({
 });
 
 /* ---- 契约与鉴权异常 ---- */
+
+await scenario({
+  id: 'M6',
+  group: '机器自动化',
+  title: '环境变量模式不落盘凭据（配置目录保持干净）',
+  args: ['list', '1', '--data-dir', envDir],
+  env: {
+    FLOMO_AUTH_JSON: JSON.stringify({
+      accessToken: auth.accessToken,
+      deviceId: 'env-device',
+      platform: 'Web',
+      deviceModel: 'Edge',
+    }),
+  },
+  expectJson: expectJsonOk('list'),
+  after: () => [
+    {
+      label: '配置目录里没有 auth.json',
+      ok: !fs.existsSync(path.join(envDir, 'auth.json')),
+      detail: envDir,
+    },
+  ],
+});
 
 await scenario({
   id: 'A1',

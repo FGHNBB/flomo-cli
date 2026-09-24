@@ -100,7 +100,13 @@ export function registerSetupCommand(program: Command): void {
             rawInput = fs.readFileSync(input.path, 'utf8');
           }
         } else if (options.token !== undefined) {
-          rawInput = options.token;
+          rawInput =
+            options.token === '-'
+              ? await readStdinUntilEnd({
+                  stopWhenJson: true,
+                  hint: `等待粘贴 token（也可粘整份 JSON）：贴入后直接回车即可（或按 ${stdinEndHint()} 结束）`,
+                })
+              : options.token;
         } else if (options.clipboard === true) {
           const text = readClipboardText();
           if (text === null) {

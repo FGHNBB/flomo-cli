@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { Command } from 'commander';
 import { loginAndSave } from '../../auth/login.js';
-import { authFile, buildAuth, clearAuth, readAuth, saveAuth } from '../../core/auth.js';
+import { authFile, buildAuth, clearAuth, readAuth, resolveAuth, saveAuth } from '../../core/auth.js';
 import { FlomoError } from '../../core/errors.js';
 import { parseImportedAuth } from '../../core/onboarding.js';
 import { resolveDataDir } from '../../core/paths.js';
@@ -53,10 +53,14 @@ export function registerAuthCommands(program: Command): void {
     .action(async (_options: unknown, cmd: Command) =>
       runAction(cmd, async (globals) => {
         const dataDir = resolveDataDir(globals.dataDir);
-        const local = readAuth(dataDir);
-        if (!local) {
-          throw new FlomoError('AUTH', `未找到凭据（${authFile(dataDir)}），请先执行 flomo auth login`);
+        const resolved = resolveAuth(dataDir);
+        if (!resolved) {
+          throw new FlomoError(
+            'AUTH',
+            `未找到凭据（${authFile(dataDir)}）：请执行 flomo setup，或注入 FLOMO_AUTH_JSON / FLOMO_AUTH_FILE / FLOMO_TOKEN`,
+          );
         }
+        const local = resolved.auth;
 
         const { client } = await withClient(globals);
         const me = await client.call<Record<string, unknown>>('GET', '/user/me');
@@ -65,6 +69,8 @@ export function registerAuthCommands(program: Command): void {
           commandLabel(cmd),
           {
             dataDir,
+            source: resolved.source,
+            readOnly: resolved.readOnly,
             accessToken: `${local.accessToken.slice(0, 8)}…${local.accessToken.slice(-4)}`,
             savedAt: local.savedAt,
             deviceId: local.deviceId,
@@ -73,6 +79,7 @@ export function registerAuthCommands(program: Command): void {
           Boolean(globals.json),
           () => {
             console.log('✔ 登录态有效');
+            console.log(`  凭据来源：${resolved.source}${resolved.readOnly ? '（只读）' : ''}`);
             console.log(`  凭据保存时间：${local.savedAt}`);
             console.log(`  账号信息：${JSON.stringify(me)}`);
           },

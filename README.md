@@ -119,6 +119,55 @@ flomo setup --import '{"accessToken":"...","deviceId":"..."}'  # 内联 JSON：�
 
 导入后会立即调用 `/user/me` 校验：通过则写入 `auth.json` 并记录 `verifiedAt`，失败则报错并提示重取 token。
 
+## 机器自动化（MCP / CI / Agent）
+
+MCP server、agent 或 CI 里命令是程序拼出来的：**不能有人工交互，也不该依赖"先手动登录一次"**。
+这类场景直接用环境变量注入凭据，CLI 全程无需交互：
+
+| 环境变量 | 内容 | 说明 |
+| --- | --- | --- |
+| `FLOMO_AUTH_JSON` | 控制台输出的整份 JSON | **推荐**，保留 deviceId / platform / deviceModel |
+| `FLOMO_AUTH_FILE` | 鉴权 JSON 的**路径** | 只读引用，不复制进配置目录；适合挂载 secrets |
+| `FLOMO_TOKEN` | 裸 token 或整份 JSON | 最简，deviceId 自动生成 |
+| `FLOMO_HOME` | 配置目录路径 | 与文件凭据配合使用 |
+
+解析顺序：`FLOMO_AUTH_JSON` → `FLOMO_AUTH_FILE` → `FLOMO_TOKEN` → 配置目录下的 `auth.json`。
+**环境变量优先于文件**——自动化里显式注入会压过磁盘上的旧凭据，避免"以为换了 token 其实用的是旧文件"。
+
+环境变量提供的凭据一律**只读**：
+
+- 不写 `auth.json`、不写 `verifiedAt`、不创建目录，配置目录可以只读挂载
+- 跳过启动时的联网预检（省一次请求）；凭据失效时实际请求会返回 AUTH 错误，健康检查交给 `flomo doctor`
+- 契约缓存写不进去也只告警，不影响本次运行（容器 / 只读挂载已实测）
+
+MCP 配置示例（凭据放 env，进程零交互）：
+
+```json
+{
+  "mcpServers": {
+    "flomo": {
+      "command": "node",
+      "args": ["C:/Users/你/Desktop/Codex/flomo-cli/dist/cli/index.js"],
+      "env": {
+        "FLOMO_AUTH_JSON": "{\"accessToken\":\"...\",\"deviceId\":\"...\",\"platform\":\"Web\",\"deviceModel\":\"Edge\"}"
+      }
+    }
+  }
+}
+```
+
+MCP 侧可直接依赖的契约：
+
+- **stdout 恒为一份 JSON**：成功 `{ ok, command, result, meta }`，失败 `{ ok: false, command, result: null, error }`
+  （仅 `--version` 与 `--content-only` 是纯文本）
+- 退出码：`0` 成功、`1` 业务错误或部分失败、`2` 用法错误、`3` 鉴权失效、`4` 网络错误、`5` 契约漂移
+- stderr 只承载交互式提示、`--visible` 进度与告警；加 `--human` 才会把参数错误的 usage 一并写 stderr
+- 凭据来自环境变量时不会产生任何交互提示（`setup` 的引导只在既无凭据、又无输入时出现）
+- 启动前健康检查：`flomo doctor --json`，其中 `checks[]` 里 `name === "auth"` 会写出当前凭据来源
+
+补充：`flomo setup --token -` 也支持从标准输入读（裸 token 或整份 JSON），方便脚本用管道写入配置目录；
+而纯环境变量模式根本不需要写配置目录。
+
 ## 使用
 
 只有一个命令 `flomo`，按用途分两组：

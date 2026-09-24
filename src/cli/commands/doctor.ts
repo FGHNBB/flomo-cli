@@ -1,5 +1,5 @@
 import { Command } from 'commander';
-import { authFile, readAuth } from '../../core/auth.js';
+import { authFile, resolveAuth } from '../../core/auth.js';
 import { FlomoClient } from '../../core/client.js';
 import { loadContract } from '../../core/contract.js';
 import { flattenTags } from '../../core/tags.js';
@@ -25,17 +25,25 @@ export function registerDoctorCommand(program: Command): void {
         const dataDir = resolveDataDir(globals.dataDir);
         const checks: Check[] = [];
 
-        const auth = readAuth(dataDir);
+        const resolved = resolveAuth(dataDir);
+        const auth = resolved?.auth;
         checks.push({
           name: 'auth',
-          ok: Boolean(auth),
-          detail: auth ? `${authFile(dataDir)}（device-id=${auth.deviceId}）` : '缺少凭据，请执行 flomo auth login',
+          ok: Boolean(resolved),
+          detail: resolved
+            ? `${resolved.source}${resolved.path ? `（${resolved.path}）` : ''}${
+                resolved.readOnly ? ' · 只读，不写入配置目录' : ''
+              } · device-id=${resolved.auth.deviceId}`
+            : '缺少凭据：flomo setup，或注入 FLOMO_AUTH_JSON / FLOMO_AUTH_FILE / FLOMO_TOKEN',
         });
         if (!auth) {
           printOk(commandLabel(cmd), { dataDir, checks }, Boolean(globals.json), () => {
             for (const check of checks) console.log(`${check.ok ? '✔' : '✖'} ${check.name}: ${check.detail}`);
           });
-          throw new FlomoError('AUTH', `未找到凭据（${authFile(dataDir)}），请先执行 flomo auth login`);
+          throw new FlomoError(
+            'AUTH',
+            `未找到凭据（${authFile(dataDir)}）：请执行 flomo setup，或注入 FLOMO_AUTH_JSON / FLOMO_AUTH_FILE / FLOMO_TOKEN`,
+          );
         }
 
         const contractState = await loadContract(dataDir, { refresh: Boolean(options.refreshContract) });
