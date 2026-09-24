@@ -63,12 +63,25 @@ npm link        # 可选：把 flomo 安装为全局命令
 - `flomo --help`、`flomo help <command>`、`flomo <command> --help`、以及**不带任何参数**执行，
   都会输出统一的 JSON 信封，帮助文本在 `result.help` 里（`result.target` 指明是哪个命令的帮助）；
   裸执行时额外带 `meta.reason`。全程只有一份输出，不会既打印帮助又返回错误信封。
-- `flomo --version` 保持纯文本（脚本惯例）。
-- 参数错误（未知命令、缺参数）只输出一份 JSON 错误信封，`error.message` 是原因、`meta.hint` 指向 `--help`；
-  不再把 usage 文本重复写到 stderr。**stdout 恒为一份 JSON**（`--version` 与 `--content-only` 除外），
-  stderr 只承载交互式提示（如等待粘贴）、`--visible` 的进度与告警。
-- 终端用户如果希望同时看到人类可读的 usage，加 `--human`：
-  `flomo --human delete` → stdout 仍是 JSON 信封，stderr 追加 usage 文本。
+- 参数错误（未知命令、缺参数）只输出一份 JSON 错误信封：`error.message` 是原因、`meta.hint` 指向 `--help`、
+  `meta.code` 是 commander 错误码。
+
+### 输出契约（逐条实测）
+
+| 调用 | stdout | stderr |
+| --- | --- | --- |
+| 任意命令（默认，**不需要 `--json`**） | **一份 JSON 信封** | 空 |
+| `--help` / `help <cmd>` / `<cmd> --help` / 裸执行 | JSON 信封（帮助在 `result.help`） | 空 |
+| `--human` | JSON 信封 | 人类可读文本（usage、doctor 结果、标签列表等） |
+| `--visible` | JSON 信封 | 内部处理进度 |
+| `--version` | 纯文本版本号 | 空 |
+| `--json --version` | JSON 信封 | 空 |
+| 笔记命令的 `--content-only` | 纯正文 | 空 |
+
+也就是 **stdout 恒为一份 JSON**，只有两个明确例外：`--version`（默认纯文本）与 `--content-only`（只输出正文）。
+`--json` 现在只是兼容开关（对 `--version` 有效）；人类可读输出统一走 `--human` + stderr。
+
+每个子命令都有详尽的 `--help`（含结果结构、边界行为与示例），例如 `flomo write --help`。
 
 ## 首次设置（获取 token）
 
@@ -161,7 +174,7 @@ MCP 侧可直接依赖的契约：
 - **stdout 恒为一份 JSON**：成功 `{ ok, command, result, meta }`，失败 `{ ok: false, command, result: null, error }`
   （仅 `--version` 与 `--content-only` 是纯文本）
 - 退出码：`0` 成功、`1` 业务错误或部分失败、`2` 用法错误、`3` 鉴权失效、`4` 网络错误、`5` 契约漂移
-- stderr 只承载交互式提示、`--visible` 进度与告警；加 `--human` 才会把参数错误的 usage 一并写 stderr
+- stderr 只承载交互式提示、`--visible` 进度与告警；加 `--human` 会把人类可读文本（含参数错误的 usage）一并写 stderr
 - 凭据来自环境变量时不会产生任何交互提示（`setup` 的引导只在既无凭据、又无输入时出现）
 - 启动前健康检查：`flomo doctor --json`，其中 `checks[]` 里 `name === "auth"` 会写出当前凭据来源
 

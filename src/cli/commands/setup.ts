@@ -7,8 +7,8 @@ import { CONSOLE_SNIPPET, classifyImportValue, parseImportedAuth } from '../../c
 import { resolveDataDir } from '../../core/paths.js';
 import { readClipboardText, stdinEndHint } from '../../core/platform.js';
 import { FlomoError } from '../../core/errors.js';
-import { printOk } from '../output.js';
-import { commandLabel, readStdin, readStdinUntilEnd, runAction } from '../runtime.js';
+import { printResult } from '../output.js';
+import { commandLabel, humanMode, readStdin, readStdinUntilEnd, runAction } from '../runtime.js';
 
 interface SetupOptions {
   printCode?: boolean;
@@ -20,17 +20,25 @@ interface SetupOptions {
   verify?: boolean;
 }
 
-function printGuide(dataDir: string, target: string): void {
-  console.log(`配置目录：${dataDir}`);
-  console.log(`鉴权文件：${target}\n`);
-  console.log('1) 浏览器打开并登录 https://v.flomoapp.com/mine');
-  console.log('2) 按 F12 打开 DevTools，切到 Console，粘贴执行下面这段代码：\n');
-  console.log(CONSOLE_SNIPPET);
-  console.log('\n3) 回到终端导入上一步的输出（它会自动复制到剪贴板，直接粘贴即可）：');
-  console.log('   flomo setup --clipboard      # 直接从剪贴板读取（最省事）');
-  console.log(`   flomo setup --import -       # 粘贴后直接回车即可（也可按 ${stdinEndHint()} 结束输入）`);
-  console.log('   flomo setup --token <access_token>   # 也可以只给 token');
-  console.log('   flomo setup --import \'{"accessToken":"..."}\'   # 内联 JSON 必须带引号');
+function guideLines(dataDir: string, target: string): string[] {
+  return [
+    `配置目录：${dataDir}`,
+    `鉴权文件：${target}`,
+    '',
+    '1) 浏览器打开并登录 https://v.flomoapp.com/mine',
+    '2) 按 F12 打开 DevTools，切到 Console，粘贴执行下面这段代码：',
+    '',
+    CONSOLE_SNIPPET,
+    '',
+    '3) 回到终端导入上一步的输出（它会自动复制到剪贴板，直接粘贴即可）：',
+    '   flomo setup --clipboard      # 直接从剪贴板读取（最省事）',
+    `   flomo setup --import -       # 粘贴后直接回车即可（也可按 ${stdinEndHint()} 结束输入）`,
+    '   flomo setup --token <access_token>   # 也可以只给 token',
+    '   flomo setup --import \'{"accessToken":"..."}\'   # 内联 JSON 必须带引号',
+    '',
+    '机器自动化（MCP / CI）不需要本命令：直接注入环境变量即可，',
+    '  FLOMO_AUTH_JSON / FLOMO_AUTH_FILE / FLOMO_TOKEN，详见 README。',
+  ];
 }
 
 export function registerSetupCommand(program: Command): void {
@@ -47,20 +55,32 @@ export function registerSetupCommand(program: Command): void {
     .option('--device-id <id>', '覆盖 device-id')
     .option('--device-model <model>', '覆盖 device-model')
     .option('--no-verify', '只写入文件，不立即联网校验')
+    .addHelpText(
+      'after',
+      [
+        '',
+        '典型用法：',
+        '  flomo setup                    # 打印三步引导（含浏览器控制台代码），退出码 2 表示尚未配置',
+        '  flomo setup --print-code       # 只输出控制台代码（result.consoleCode）',
+        '  flomo setup --clipboard        # 读取剪贴板里的控制台 JSON 并校验',
+        '  flomo setup --token <token>    # 只给 token',
+        '  flomo setup --import -         # 粘贴后回车（或 Ctrl+Z / Ctrl+D 结束）',
+        '',
+        '成功时 result 里含 verified / account / deviceId；校验失败为退出码 3。',
+        '写权限不足只告警，不影响导入结果。',
+      ].join('\n'),
+    )
     .action(async (options: SetupOptions, cmd: Command) =>
       runAction(cmd, async (globals) => {
         const dataDir = resolveDataDir(globals.dataDir);
         const target = authFile(dataDir);
 
         if (options.printCode) {
-          printOk(
+          printResult(
             commandLabel(cmd),
             { dataDir, authFile: target, consoleCode: CONSOLE_SNIPPET },
-            Boolean(globals.json),
-            () => {
-              console.log('在已登录的 https://v.flomoapp.com/mine 页面执行：\n');
-              console.log(CONSOLE_SNIPPET);
-            },
+            ['在已登录的 https://v.flomoapp.com/mine 页面执行：', '', CONSOLE_SNIPPET],
+            humanMode(globals),
           );
           return;
         }
@@ -121,11 +141,18 @@ export function registerSetupCommand(program: Command): void {
         }
 
         if (rawInput === undefined || rawInput.trim().length === 0) {
-          printOk(
+          printResult(
             commandLabel(cmd),
-            { dataDir, authFile: target, consoleCode: CONSOLE_SNIPPET, configured: false },
-            Boolean(globals.json),
-            () => printGuide(dataDir, target),
+            {
+              dataDir,
+              authFile: target,
+              consoleCode: CONSOLE_SNIPPET,
+              configured: false,
+              // 引导步骤也放进 JSON，MCP / agent 可以直接读取并据此决定下一步
+              guide: guideLines(dataDir, target),
+            },
+            guideLines(dataDir, target),
+            humanMode(globals),
           );
           process.exitCode = 2;
           return;
@@ -148,11 +175,11 @@ export function registerSetupCommand(program: Command): void {
         for (const warning of warnings) console.error(`! ${warning}`);
 
         if (options.verify === false) {
-          printOk(
+          printResult(
             commandLabel(cmd),
             { dataDir, authFile: target, deviceId: auth.deviceId, verified: false },
-            Boolean(globals.json),
-            () => console.log(`✔ 已写入 ${target}（按你的要求跳过校验）`),
+            [`✔ 已写入 ${target}（按你的要求跳过校验）`],
+            humanMode(globals),
           );
           return;
         }
@@ -163,11 +190,11 @@ export function registerSetupCommand(program: Command): void {
           contract: contractState.contract,
           verify: true,
           onWarn: (message) => {
-            if (!globals.json) console.error(`! ${message}`);
+            process.stderr.write(`! ${message}\n`);
           },
         });
 
-        printOk(
+        printResult(
           commandLabel(cmd),
           {
             dataDir,
@@ -179,14 +206,12 @@ export function registerSetupCommand(program: Command): void {
             },
             deviceId: result.auth.deviceId,
           },
-          Boolean(globals.json),
-          () => {
-            console.log(`✔ 鉴权文件已写入并校验通过：${target}`);
-            console.log(
-              `  账号：${result.auth.nickname ?? '(未获取昵称)'}  userId=${result.auth.userId ?? '?'}`,
-            );
-            console.log('  接下来可以执行：flomo list');
-          },
+          [
+            `✔ 鉴权文件已写入并校验通过：${target}`,
+            `  账号：${result.auth.nickname ?? '(未获取昵称)'}  userId=${result.auth.userId ?? '?'}`,
+            '  接下来可以执行：flomo list',
+          ],
+          humanMode(globals),
         );
       }),
     );

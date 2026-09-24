@@ -163,6 +163,29 @@ addDebugOptions(
     program
       .command('list [count]')
       .description(`列出笔记（默认最近 ${DEFAULT_LIST_COUNT} 条；count 可传数字或 all）`)
+      .addHelpText(
+        'after',
+        [
+          '',
+          '结果结构：',
+          '  result[]  每条：{ id, created_at, updated_at, tags[], content, source? }',
+          '  meta      { requested, count, tag, raw }',
+          '',
+          '说明：',
+          '  默认对 HTML 去壳，content 是纯正文；--raw 保留服务端原始 HTML。',
+          '  基于服务端 /memo/updated/ 逐页同步；标签过滤在本地完成，含子标签',
+          '  （--tag 读书 也会匹配 读书/小说）。已删除的墓碑记录会被过滤掉。',
+          '',
+          '示例：',
+          '  flomo list                     # 最近 50 条',
+          '  flomo list 200                 # 最近 200 条',
+          '  flomo list all                 # 全部（逐页拉取，笔记多时较慢）',
+          '  flomo list --list all          # 等价写法',
+          '  flomo list --tag 读书 --raw',
+          '  flomo list 5 --content-only    # 只输出正文（唯一的非 JSON 模式）',
+          '  flomo list --dry-run           # 只看内部请求计划（含签名参数）',
+        ].join('\n'),
+      )
       .option('--list <count|all>', '显式指定条数或 all，等价于位置参数')
       .option('--tag <tag>', '只列出带该标签的笔记'),
   ),
@@ -210,7 +233,30 @@ addDebugOptions(
 
 addDebugOptions(
   addContentOptions(
-    program.command('get <ids...>').description('按笔记 ID 精确获取内容（支持多个 ID）'),
+    program
+      .command('get <ids...>')
+      .description('按笔记 ID 精确获取内容（支持多个 ID）')
+      .addHelpText(
+        'after',
+        [
+          '',
+          '结果结构：',
+          '  result[]  笔记对象数组，顺序与入参一致；全部失败时 result 为 null 且 ok=false',
+          '  meta      { requested[], count, failures[], raw }',
+          '',
+          '说明：',
+          '  笔记不存在或已删除（服务端 code -1）会记入 meta.failures：',
+          '  部分失败 → ok=true + 退出码 1；全部失败 → ok=false + 退出码 1。',
+          '',
+          '示例：',
+          '  flomo get MjU4MTA0MjM0',
+          '  flomo get <id1> <id2>                 # 批量',
+          '  flomo get <id> --raw                  # 原始 HTML',
+          '  flomo get <id> --content-only         # 只输出正文',
+          '  flomo get <id> --raw --content-only   # 只输出原始内容',
+          '  flomo get <id> --dry-run              # 只看请求计划',
+        ].join('\n'),
+      ),
   ),
 ).action(async (ids: string[], options: CommonFlags, cmd: Command) =>
   run('get', cmd, options, async ({ client, flags, log }) => {
@@ -268,6 +314,27 @@ addDebugOptions(
     program
       .command('search <keywords...>')
       .description('关键词搜索：内部读取全部笔记后匹配，无命中时 result 为 null')
+      .addHelpText(
+        'after',
+        [
+          '',
+          '结果结构：',
+          '  result[]  命中的笔记数组；无命中时为 null（不是错误，退出码仍为 0）',
+          '  meta      { queries[], scanned, count, tag, raw }',
+          '',
+          '说明：',
+          '  flomo 服务端没有搜索接口（网页端用前端索引），本命令会按页拉取全部笔记后',
+          '  在本地匹配，因此笔记越多越慢；多个关键词之间是 OR 关系，匹配在去壳后的正文上做。',
+          '  默认完全黑箱，只有 --visible 才会打印读取与匹配进度（写 stderr）。',
+          '',
+          '示例：',
+          '  flomo search 你好',
+          '  flomo search 摩托车 旅行           # 多关键词 OR',
+          '  flomo search 关键词 --tag 读书      # 限定标签范围',
+          '  flomo search 关键词 --content-only  # 只输出命中正文',
+          '  flomo search 关键词 --visible       # 显示内部进度',
+        ].join('\n'),
+      )
       .option('--tag <tag>', '只在该标签的笔记里检索'),
   ),
 ).action(async (keywords: string[], options: SearchOptions, cmd: Command) =>
@@ -331,6 +398,30 @@ addDebugOptions(
     program
       .command('write [positionals...]')
       .description('写入笔记：不带 ID 时新建，带 ID 时追加（--replace 整体替换）')
+      .addHelpText(
+        'after',
+        [
+          '',
+          '输入规则：',
+          '  --id      可重复传入或用逗号分隔（--id a,b）；**不传 ID 就是新建笔记**',
+          '  --context 写入内容，传 - 表示从标准输入读（交互式终端粘贴后回车即可）',
+          '  位置参数写法同样兼容：write <id> "内容"、write "内容"（新建）、write a b "内容"',
+          '  只给 ID 不给内容 → 用法错误（退出码 2），不会静默什么都不做',
+          '',
+          '写入后一律回读校验（重新 GET 并比对去壳后的正文）：',
+          '  result[]  每项：{ id, created_at, updated_at, tags[], content, action, verified }',
+          '            action ∈ create | append | replace；新建时 meta.createdIds 给出新笔记 ID',
+          '  回读不一致会记入 meta.failures 并让退出码为 1（注意：此时内容通常已经写入）',
+          '',
+          '示例：',
+          '  flomo write --context "今天读完了《禅与摩托车维修艺术》 #读书"   # 新建',
+          '  flomo write --id <id> --context "追加一行"',
+          '  flomo write --id a,b --context "批量追加"',
+          '  flomo write --id <id> --context "整体替换" --replace',
+          '  flomo write --id <id> --context - < note.md                     # 从 stdin 读内容',
+          '  flomo write --dry-run --context "先看看会写成什么"',
+        ].join('\n'),
+      )
       .option('--id <id>', '笔记 ID，可重复传入或用逗号分隔', collectIds)
       .option('--context <text>', '要写入的内容；传 - 表示从 stdin 读取')
       .option('--replace', '用输入内容整体替换笔记（需配合 --id）'),
@@ -475,7 +566,28 @@ addDebugOptions(
 /* -------------------------------------------------------------- delete */
 
 addDebugOptions(
-  program.command('delete <ids...>').description('删除指定笔记（支持多个 ID）'),
+  program
+    .command('delete <ids...>')
+    .description('删除指定笔记（支持多个 ID）')
+    .addHelpText(
+      'after',
+      [
+        '',
+        '结果结构：',
+        '  result[]  [{ id, deleted: true }]；全部失败时 result 为 null 且 ok=false',
+        '  meta      { requested[], count, failures[] }',
+        '',
+        '说明：',
+        '  flomo 是软删除：删除后记录仍以"墓碑"形式留在同步流里，CLI 读取时会过滤，',
+        '  所以列表里看不到它。多个 ID 走批量删除接口，任一失败记入 meta.failures 并返回退出码 1。',
+        '  --dry-run 只预览将被删除的内容，不会真的删除。',
+        '',
+        '示例：',
+        '  flomo delete MjU4MTA0MjM0',
+        '  flomo delete <id1> <id2>          # 批量',
+        '  flomo delete <id> --dry-run       # 只预览',
+      ].join('\n'),
+    ),
 ).action(async (ids: string[], options: CommonFlags, cmd: Command) =>
   run('delete', cmd, options, async ({ client, flags, log }) => {
     const targets = requireIds(ids, 'delete');

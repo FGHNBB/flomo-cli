@@ -280,6 +280,8 @@ function buildCases(ctx: {
     } });
   add({ id: 'G11', group: '全局', title: '--version 仍为纯文本（不套信封）', args: ['--version'],
     expect: { plainText: true, stdoutIncludes: ['0.3.0'] } });
+  add({ id: 'G15', group: '全局', title: '--json --version 走信封', args: ['--json', '--version'],
+    expect: { json: expectJsonOk('version', (d) => (d.result.version === '0.3.0' ? null : `version=${d.result.version}`)), stderrEmpty: true } });
   add({ id: 'G12', group: '全局', title: 'delete 缺参数 → 只有一份 JSON 信封', args: ['delete'],
     expect: {
       exit: 2,
@@ -388,10 +390,10 @@ function buildCases(ctx: {
     expect: { json: expectJsonOk('search'), stderrIncludes: ['已读取'] } });
 
   /* -------------------------------------------------- setup / auth */
-  add({ id: 'P1', group: 'setup', title: '--print-code 打印控制台代码', args: ['setup', '--print-code'],
-    expect: { stdoutIncludes: ["localStorage.getItem('me')", 'access_token'] } });
+  add({ id: 'P1', group: 'setup', title: '--print-code 打印控制台代码（JSON，stderr 为空）', args: ['setup', '--print-code'],
+    expect: { json: expectJsonOk('setup', (d) => (d.result.consoleCode?.includes("localStorage.getItem('me')") ? null : 'result.consoleCode 缺少代码')), stderrEmpty: true } });
   add({ id: 'P2', group: 'setup', title: '无参数 → 打印引导且退出码 2', args: ['setup'],
-    expect: { exit: 2, stdoutIncludes: ['v.flomoapp.com/mine', 'flomo setup --import -'] } });
+    expect: { exit: 2, json: expectJsonOk('setup', (d) => (d.result.configured === false ? null : 'configured 应为 false')), stdoutIncludes: ['v.flomoapp.com/mine', 'flomo setup --import -'], stderrEmpty: true } });
   add({ id: 'P3', group: 'setup', title: '--token 导入并联网校验（临时目录）',
     args: ['setup', '--token', ctx.auth.accessToken, '--data-dir', path.join(ctx.emptyDir, 'setup-ok'), '--json'],
     expect: { json: expectJsonOk('setup', (d) => (d.result.verified === true ? null : 'verified 不为 true')) } });
@@ -419,29 +421,34 @@ function buildCases(ctx: {
   add({ id: 'P14', group: 'setup', title: '--import 与 --clipboard 互斥',
     args: ['setup', '--import', '-', '--clipboard'],
     expect: { exit: 2, json: expectJsonError('setup', 'USAGE'), stdoutIncludes: ['只能选一个'] } });
-  add({ id: 'P7', group: 'auth', title: 'auth status 报告登录态有效', args: ['auth', 'status'],
-    expect: { stdoutIncludes: ['登录态有效'] } });
+  add({ id: 'P7', group: 'auth', title: 'auth status 默认输出 JSON，--human 才写 stderr',
+    args: ['--human', 'auth', 'status'],
+    expect: { json: expectJsonOk('auth status'), stderrIncludes: ['登录态有效'] } });
   add({ id: 'P8', group: 'auth', title: 'auth status --json 信封统一', args: ['--json', 'auth', 'status'],
     expect: { json: expectJsonOk('auth status', (d) => (d.result.account?.name ? null : '缺少账号信息')) } });
-  add({ id: 'P9', group: 'auth', title: 'auth import 等价导入',
-    args: ['auth', 'import', '--token', ctx.auth.accessToken, '--data-dir', path.join(ctx.emptyDir, 'auth-import')],
-    expect: { stdoutIncludes: ['token 已导入'] } });
-  add({ id: 'P10', group: 'auth', title: 'auth logout 删除凭据', args: ['auth', 'logout', '--data-dir', ctx.tempWithAuth],
-    expect: { stdoutIncludes: ['已删除'] } });
+  add({ id: 'P9', group: 'auth', title: 'auth import 等价导入（JSON + --human 提示）',
+    args: ['--human', 'auth', 'import', '--token', ctx.auth.accessToken, '--data-dir', path.join(ctx.emptyDir, 'auth-import')],
+    expect: { json: expectJsonOk('auth import'), stderrIncludes: ['已导入'] } });
+  add({ id: 'P10', group: 'auth', title: 'auth logout 删除凭据（JSON + --human 提示）',
+    args: ['--human', 'auth', 'logout', '--data-dir', ctx.tempWithAuth],
+    expect: { json: expectJsonOk('auth logout'), stderrIncludes: ['已删除'] } });
   add({ id: 'P11', group: 'auth', title: '注销后该目录不可用', args: ['list', '--data-dir', ctx.tempWithAuth],
     expect: { exit: 3, json: expectJsonError('list', 'AUTH') } });
 
   /* ------------------------------------------------------ tag / doctor */
-  add({ id: 'T1', group: 'tag', title: 'tag list 列出标签', args: ['tag', 'list'],
-    expect: { stdoutIncludes: ['标签'] } });
+  add({ id: 'T1', group: 'tag', title: 'tag list 默认 JSON，--human 才写 stderr',
+    args: ['--human', 'tag', 'list'],
+    expect: { json: expectJsonOk('tag list'), stderrIncludes: ['个标签'] } });
   add({ id: 'T2', group: 'tag', title: 'tag list --json 信封统一', args: ['--json', 'tag', 'list'],
     expect: { json: expectJsonOk('tag list', (d) => (typeof d.result.count === 'number' ? null : '缺少 count')) } });
   add({ id: 'T3', group: 'tag', title: 'tag get 命中标签', args: ['tag', 'get', ctx.tag],
     expect: { exit: 0 } });
-  add({ id: 'T4', group: 'tag', title: 'tag get 未命中不报错', args: ['tag', 'get', `不存在标签-${MARKER}`],
-    expect: { stdoutIncludes: ['未找到标签'] } });
-  add({ id: 'D1', group: 'doctor', title: 'doctor 全部检查通过', args: ['doctor'],
-    expect: { stdoutIncludes: ['✔ auth', '✔ contract', '✔ user/me', '✔ memo/updated', '✔ tag/tree'] } });
+  add({ id: 'T4', group: 'tag', title: 'tag get 未命中不报错（JSON + --human 提示）',
+    args: ['--human', 'tag', 'get', `不存在标签-${MARKER}`],
+    expect: { json: expectJsonOk('tag get', (d) => (d.result.found === null ? null : 'found 应为 null')), stderrIncludes: ['未找到标签'] } });
+  add({ id: 'D1', group: 'doctor', title: 'doctor 全部检查通过（JSON + --human 详情）',
+    args: ['--human', 'doctor'],
+    expect: { json: expectJsonOk('doctor'), stderrIncludes: ['✔ auth', '✔ contract', '✔ user/me', '✔ memo/updated', '✔ tag/tree'] } });
   add({ id: 'D2', group: 'doctor', title: 'doctor --json 信封统一', args: ['--json', 'doctor'],
     expect: { json: expectJsonOk('doctor', (d) => (d.result.checks.length >= 5 ? null : `checks=${d.result.checks.length}`)) } });
   add({ id: 'D3', group: 'doctor', title: 'doctor --refresh-contract 重新提取契约',
@@ -481,6 +488,25 @@ function buildCases(ctx: {
     args: ['list', '1', '--data-dir', ctx.envDir],
     env: { FLOMO_TOKEN: '{这不是 JSON' },
     expect: { exit: 3, json: expectJsonError('list', 'AUTH'), stdoutIncludes: ['FLOMO_TOKEN'] } });
+
+  /* ------------------------------------------- 默认输出恒为 JSON 的回归 */
+  add({ id: 'N1', group: '输出规范', title: 'doctor 默认输出 JSON 且 stderr 为空', args: ['doctor'],
+    expect: { json: expectJsonOk('doctor'), stderrEmpty: true } });
+  add({ id: 'N2', group: '输出规范', title: 'tag list 默认输出 JSON 且 stderr 为空', args: ['tag', 'list'],
+    expect: { json: expectJsonOk('tag list'), stderrEmpty: true } });
+  add({ id: 'N3', group: '输出规范', title: 'auth status 默认输出 JSON 且 stderr 为空', args: ['auth', 'status'],
+    expect: { json: expectJsonOk('auth status'), stderrEmpty: true } });
+  add({ id: 'N4', group: '输出规范', title: 'tag get 默认输出 JSON 且 stderr 为空', args: ['tag', 'get', ctx.tag],
+    expect: { json: expectJsonOk('tag get'), stderrEmpty: true } });
+  add({ id: 'N5', group: '输出规范', title: '不带 --json 的 list 也是 JSON', args: ['list', '1'],
+    expect: { json: expectJsonOk('list'), stderrEmpty: true } });
+  add({ id: 'N6', group: '输出规范', title: '不带 --json 的 search 也是 JSON', args: ['search', MARKER],
+    expect: { json: expectJsonOk('search'), stderrEmpty: true } });
+  add({ id: 'N7', group: '输出规范', title: '--human --help：stdout JSON + stderr 帮助文本',
+    args: ['--human', '--help'],
+    expect: { json: expectJsonOk('help'), stderrIncludes: ['Usage: flomo'], singleJsonOutput: true } });
+  add({ id: 'N8', group: '输出规范', title: '每个子命令的 --help 都是 JSON 信封', args: ['write', '--help'],
+    expect: { json: expectJsonOk('help', (d) => (d.result.target === 'write' ? null : `target=${d.result.target}`)), stderrEmpty: true } });
 
   return cases;
 }

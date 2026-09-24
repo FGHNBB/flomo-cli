@@ -2,21 +2,24 @@ import type { FlatTag } from '../core/tags.js';
 import { printEnvelope } from './envelope.js';
 
 /**
- * 统一的成功输出：--json 时走 { ok, command, result, meta } 信封，否则走人类可读输出。
- * 笔记类命令恒为 JSON，不经过这里。
+ * 所有命令的统一输出出口。
+ *
+ * - **stdout 恒为一份 JSON 信封** `{ ok, command, result, meta }`，无论是否传 `--json`
+ * - `--human` 时把人类可读文本**额外**写到 stderr，stdout 不受影响
+ *
+ * 这样 MCP / agent 侧无论怎么拼命令，stdout 都是可解析的 JSON。
  */
-export function printOk(
+export function printResult(
   command: string,
   result: unknown,
-  json: boolean,
-  human: () => void,
+  humanLines: string[],
+  humanMode: boolean,
   meta: Record<string, unknown> = {},
 ): void {
-  if (json) {
-    printEnvelope(command, result, meta);
-    return;
+  printEnvelope(command, result, meta);
+  if (humanMode && humanLines.length > 0) {
+    process.stderr.write(`${humanLines.join('\n')}\n`);
   }
-  human();
 }
 
 export function renderTags(tags: FlatTag[]): string {

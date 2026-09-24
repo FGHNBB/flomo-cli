@@ -17,9 +17,38 @@ program
   )
   .version('0.3.0')
   .option('--data-dir <path>', '数据目录（默认 <包目录>/.flomo，可用 FLOMO_HOME 覆盖）')
-  .option('--json', '以 JSON 输出（笔记类命令恒为 JSON）')
+  .option('--json', '兼容开关：所有命令的 stdout 恒为 JSON；加在 --version 上可让版本号也走信封')
   .option('--human', '参数错误时额外把人类可读的 usage 写到 stderr（默认只输出 JSON）')
-  .showHelpAfterError();
+  .showHelpAfterError()
+  .addHelpText(
+    'after',
+    [
+      '',
+      '输出契约（MCP / agent 可直接依赖）：',
+      '  stdout 恒为一份 JSON：成功 { ok, command, result, meta }，失败 { ok:false, command, result:null, error }',
+      '  例外：--version 输出纯文本（加 --json 则走信封）；笔记命令的 --content-only 输出纯正文',
+      '  stderr 只承载：交互式提示、--visible 进度、告警；加 --human 时额外输出人类可读文本',
+      '',
+      '退出码：',
+      '  0 成功   1 业务错误或部分失败   2 用法错误   3 鉴权失效   4 网络错误   5 契约漂移(sign 校验失败)',
+      '',
+      '凭据来源（按顺序取第一个命中）：',
+      '  FLOMO_AUTH_JSON → FLOMO_AUTH_FILE → FLOMO_TOKEN → <配置目录>/auth.json',
+      '  环境变量优先于文件，且一律只读（不写磁盘），适合 MCP / CI；配置目录可用 FLOMO_HOME 或 --data-dir 指定',
+      '',
+      '常用示例：',
+      '  flomo setup                       # 首次配置（浏览器控制台取 token）',
+      '  flomo doctor                      # 启动前健康检查',
+      '  flomo list 20                     # 最近 20 条（正文已去壳）',
+      '  flomo get <id> --raw              # 取原始 HTML',
+      '  flomo search 关键词 --visible      # 关键词搜索并显示内部过程',
+      '  flomo write --context "内容"       # 新建笔记（写入后回读校验）',
+      '  flomo write --id <id> --context "追加"',
+      '  flomo delete <id>                 # 删除（支持多个 ID）',
+      '',
+      '每个子命令都有独立帮助：flomo <command> --help',
+    ].join('\n'),
+  );
 
 registerMemoCommands(program);
 registerSetupCommand(program);
@@ -65,22 +94,33 @@ function humanModeRequested(): boolean {
   return process.argv.slice(2).includes('--human');
 }
 
+function jsonModeRequested(): boolean {
+  return process.argv.slice(2).includes('--json');
+}
+
 function handleCommanderError(error: CommanderError): void {
   // 帮助：无论 --help / help <cmd> / <cmd> --help / 裸执行，都只输出一份 JSON 信封
   if (error.code === 'commander.helpDisplayed' || error.code === 'commander.help') {
     const target = helpTarget();
     const bareInvocation = process.argv.slice(2).length === 0;
     // 裸执行时 commander 把帮助写到 stderr，子命令 help 走 stdout，这里合并成一份
-    printEnvelope('help', { target, help: `${capturedOut}${capturedErr}`.trimEnd() }, {
+    const help = `${capturedOut}${capturedErr}`.trimEnd();
+    printEnvelope('help', { target, help }, {
       ...(bareInvocation ? { reason: '未指定命令，显示帮助' } : {}),
     });
+    if (humanModeRequested()) process.stderr.write(`${help}\n`);
     process.exitCode = 0;
     return;
   }
 
-  // 版本号保持纯文本输出（脚本惯例）
+  // 版本号默认纯文本（脚本惯例）；显式加 --json 时走信封
   if (error.code === 'commander.version') {
     const version = capturedOut.trim() || error.message;
+    if (jsonModeRequested()) {
+      printEnvelope('version', { version }, {});
+      process.exitCode = 0;
+      return;
+    }
     process.stdout.write(`${version}\n`);
     process.exitCode = 0;
     return;

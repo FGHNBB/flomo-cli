@@ -2,12 +2,12 @@ import { Command } from 'commander';
 import { authFile, resolveAuth } from '../../core/auth.js';
 import { FlomoClient } from '../../core/client.js';
 import { loadContract } from '../../core/contract.js';
-import { flattenTags } from '../../core/tags.js';
 import { normalizeMemoList } from '../../core/memos.js';
 import { resolveDataDir } from '../../core/paths.js';
+import { flattenTags } from '../../core/tags.js';
 import { FlomoError } from '../../core/errors.js';
-import { printOk } from '../output.js';
-import { commandLabel, runAction, warnTo } from '../runtime.js';
+import { printResult } from '../output.js';
+import { commandLabel, humanMode, runAction, warnTo } from '../runtime.js';
 
 interface Check {
   name: string;
@@ -15,15 +15,40 @@ interface Check {
   detail: string;
 }
 
+function renderChecks(dataDir: string, checks: Check[]): string[] {
+  return [`数据目录：${dataDir}`, ...checks.map((check) => `${check.ok ? '✔' : '✖'} ${check.name}: ${check.detail}`)];
+}
+
 export function registerDoctorCommand(program: Command): void {
   program
     .command('doctor')
-    .description('自检：凭据、契约参数与接口连通性')
+    .description('自检：凭据来源、契约参数与接口连通性（MCP 启动前的健康检查）')
     .option('--refresh-contract', '强制重新从线上 bundle 提取契约参数')
+    .addHelpText(
+      'after',
+      [
+        '',
+        '检查项（result.checks[]）：',
+        '  auth           凭据来源（file / env:FLOMO_AUTH_JSON / env:FLOMO_AUTH_FILE / env:FLOMO_TOKEN）与是否只读',
+        '  contract       api_key / 签名盐值 / v1·v2 基址，以及来自缓存还是刚刚抓取',
+        '  user/me        调用 /user/me 验证凭据真实可用',
+        '  memo/updated   列表与搜索所依赖的同步接口是否可用',
+        '  tag/tree       标签接口是否可用',
+        '  memo/search    说明服务端无搜索接口，关键词搜索在本地完成',
+        '',
+        '退出码：全部通过为 0；凭据缺失或失效为 3；网络/契约问题按对应错误码返回。',
+        '',
+        '示例：',
+        '  flomo doctor',
+        '  flomo --human doctor                  # 额外在 stderr 打印人类可读结果',
+        '  flomo doctor --refresh-contract        # 强制重抓契约参数',
+      ].join('\n'),
+    )
     .action(async (options: { refreshContract?: boolean }, cmd: Command) =>
       runAction(cmd, async (globals) => {
         const dataDir = resolveDataDir(globals.dataDir);
         const checks: Check[] = [];
+        const human = humanMode(globals);
 
         const resolved = resolveAuth(dataDir);
         const auth = resolved?.auth;
@@ -36,17 +61,23 @@ export function registerDoctorCommand(program: Command): void {
               } · device-id=${resolved.auth.deviceId}`
             : '缺少凭据：flomo setup，或注入 FLOMO_AUTH_JSON / FLOMO_AUTH_FILE / FLOMO_TOKEN',
         });
+
         if (!auth) {
-          printOk(commandLabel(cmd), { dataDir, checks }, Boolean(globals.json), () => {
-            for (const check of checks) console.log(`${check.ok ? '✔' : '✖'} ${check.name}: ${check.detail}`);
-          });
+          printResult(
+            commandLabel(cmd),
+            { dataDir, checks },
+            renderChecks(dataDir, checks),
+            human,
+          );
           throw new FlomoError(
             'AUTH',
             `未找到凭据（${authFile(dataDir)}）：请执行 flomo setup，或注入 FLOMO_AUTH_JSON / FLOMO_AUTH_FILE / FLOMO_TOKEN`,
           );
         }
 
-        const contractState = await loadContract(dataDir, { refresh: Boolean(options.refreshContract) });
+        const contractState = await loadContract(dataDir, {
+          refresh: Boolean(options.refreshContract),
+        });
         for (const warning of contractState.warnings) warnTo(globals)(warning);
 
         const contract = contractState.contract;
@@ -56,18 +87,16 @@ export function registerDoctorCommand(program: Command): void {
           detail: `${contractState.source} | api_key=${contract.apiKey} | salt=${contract.signSalt} | app_version=${contract.appVersion} | v1=${contract.baseV1} | v2=${contract.baseV2}`,
         });
 
-        const client = new FlomoClient({
-          dataDir,
-          auth,
-          contract,
-          onWarn: warnTo(globals),
-        });
+        const client = new FlomoClient({ dataDir, auth, contract, onWarn: warnTo(globals) });
 
         const mePayload = await client.request<Record<string, unknown>>('GET', '/user/me');
         checks.push({
           name: 'user/me',
           ok: mePayload.code === 0 && mePayload.status < 400,
-          detail: mePayload.code === 0 ? JSON.stringify(mePayload.data).slice(0, 200) : `code=${mePayload.code} message=${mePayload.message}`,
+          detail:
+            mePayload.code === 0
+              ? JSON.stringify(mePayload.data).slice(0, 200)
+              : `code=${mePayload.code} message=${mePayload.message}`,
         });
 
         const listPayload = await client.request('GET', '/memo/updated/', {
@@ -88,7 +117,10 @@ export function registerDoctorCommand(program: Command): void {
         checks.push({
           name: 'tag/tree',
           ok: tagPayload.code === 0,
-          detail: tagPayload.code === 0 ? `解析出 ${tags.length} 个标签` : `code=${tagPayload.code} message=${tagPayload.message}`,
+          detail:
+            tagPayload.code === 0
+              ? `解析出 ${tags.length} 个标签`
+              : `code=${tagPayload.code} message=${tagPayload.message}`,
         });
 
         checks.push({
@@ -99,6 +131,7 @@ export function registerDoctorCommand(program: Command): void {
 
         const data = {
           dataDir,
+          authSource: resolved?.source ?? null,
           contractSource: contractState.source,
           account: mePayload.data,
           sampleMemos: memos.slice(0, 3),
@@ -107,12 +140,7 @@ export function registerDoctorCommand(program: Command): void {
           checks,
         };
 
-        printOk(commandLabel(cmd), data, Boolean(globals.json), () => {
-          console.log(`数据目录：${dataDir}`);
-          for (const check of checks) {
-            console.log(`${check.ok ? '✔' : '✖'} ${check.name}: ${check.detail}`);
-          }
-        });
+        printResult(commandLabel(cmd), data, renderChecks(dataDir, checks), human);
       }),
     );
 }

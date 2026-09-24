@@ -7,10 +7,17 @@ import { printErrorEnvelope } from './envelope.js';
 export interface GlobalOptions {
   dataDir?: string;
   json?: boolean;
+  /** 把人类可读文本额外写到 stderr（stdout 恒为 JSON） */
+  human?: boolean;
 }
 
 export function globalOptions(cmd: Command): GlobalOptions {
   return cmd.optsWithGlobals() as GlobalOptions;
+}
+
+/** 是否要求额外的人类可读输出（只影响 stderr）。 */
+export function humanMode(globals: GlobalOptions): boolean {
+  return globals.human === true;
 }
 
 /** 稳定的命令标签：子命令用「父 子」（如 auth login），顶层命令用自身名。 */
@@ -35,8 +42,10 @@ export async function runAction(
 }
 
 export function warnTo(globals: GlobalOptions): (message: string) => void {
+  // 告警一律写 stderr：stdout 恒为 JSON，互不干扰
+  void globals;
   return (message: string) => {
-    if (!globals.json) console.error(`! ${message}`);
+    process.stderr.write(`! ${message}\n`);
   };
 }
 
