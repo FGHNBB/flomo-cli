@@ -1,6 +1,7 @@
 {
   "name": "flomo-cli",
   "version": "0.3.0",
+  "license": "LicenseRef-MITNC-1.1",
   "private": true,
   "type": "module",
   "description": "非官方 flomo 命令行工具：复用网页端登录态与请求签名，调用 flomo Web API 管理笔记",
